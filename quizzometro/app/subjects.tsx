@@ -1,88 +1,55 @@
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import { readPickedText, shareTextFile } from '../src/platform/files';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, Platform, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Platform, Switch, Text, TextInput, View } from 'react-native';
 import { Btn, Card, Chip, H2, Label, Notice, P, Screen } from '../src/components/ui';
 import { useLayout } from '../src/components/layout';
 import { useStore } from '../src/data/store';
+import { downloadArtifact, getArtifactVersion, normalizeArtifactUrl } from '../src/domain/import/claudeArtifacts';
 import { planImport } from '../src/domain/import/merge';
-import { parseSubjectText, type DefaultOrigin, type ParsedSubject } from '../src/domain/import/parse';
+import { normText, parseSubjectText, type DefaultOrigin, type ParsedSubject } from '../src/domain/import/parse';
+import { extractPdfArtifactIndex } from '../src/domain/import/pdfArtifactIndex';
 import { createSubjectShareExport } from '../src/domain/import/subjectShare';
-import type { Subject } from '../src/domain/types';
+import type { PdfSubjectIndex, Subject } from '../src/domain/types';
 import { colors, fonts, radius } from '../src/theme';
 
 const MAX_BYTES = 12 * 1024 * 1024;
-const CLAUDE_APP_USER_AGENT =
-  'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 interface Loaded {
   text: string;
   fileName: string;
   sourceUrl?: string;
+  artifact?: {
+    artifactFrameUuid: string;
+    artifactRemoteVer: string;
+    artifactRemoteUpdated?: string;
+    artifactLastCheck: number;
+  };
 }
 
-const CLAUDE_ARTIFACT_RE = /^https:\/\/claude\.ai\/artifact\/[A-Za-z0-9_-]+\/?(?:[?#].*)?$/i;
+function sourceUrlKey(value: string | undefined): string {
+  const normalizedArtifact = normalizeArtifactUrl(value);
+  return normalizedArtifact ?? (value ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+}
 
-async function fetchClaudeArtifactHtml(artifactUrl: string): Promise<string> {
-  const referer = artifactUrl.split('#')[0];
-  const pageResponse = await fetch(referer, {
-    headers: { Accept: 'text/html', 'User-Agent': CLAUDE_APP_USER_AGENT },
-  });
-  if (!pageResponse.ok) {
-    throw new Error(`Claude ha risposto con errore ${pageResponse.status} aprendo l’Artifact.`);
-  }
-  const page = await pageResponse.text();
-  if (page.length > MAX_BYTES) throw new Error('La pagina dell’Artifact supera il limite di 12 MB.');
-
-  const uuid = /\bdata-frame-uuid=["']([0-9a-f-]{36})["']/i.exec(page)?.[1];
-  if (!uuid) throw new Error('Non riesco a identificare l’Artifact nel link Claude.');
-
-  const metadataUrl = `https://claude.ai/api/frame/${uuid}?via=user_open&bk=initial&actor=id&vt=1&rw=1`;
-  const metadataResponse = await fetch(metadataUrl, {
-    headers: {
-      Accept: 'application/json',
-      Origin: 'https://claude.ai',
-      Referer: referer,
-      'User-Agent': CLAUDE_APP_USER_AGENT,
-      'X-Frame-CP': 'go',
-      'X-Frame-Platform': 'android',
-      'X-Frame-Surface': 'standalone',
-      'X-Frame-Session-Id': `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    },
-  });
-  if (!metadataResponse.ok) {
-    throw new Error(
-      metadataResponse.status === 403 || metadataResponse.status === 404
-        ? 'Claude non consente di leggere questo Artifact. Verifica che il link sia pubblico.'
-        : `Claude ha risposto con errore ${metadataResponse.status} recuperando i dati dell’Artifact.`,
-    );
-  }
-
-  const metadata = (await metadataResponse.json()) as { kind?: string; ver?: string };
-  if (metadata.kind !== 'public') {
-    throw new Error('Questo Artifact Claude non è pubblico o richiede un accesso personale.');
-  }
-  if (!metadata.ver || !/^[A-Za-z0-9._-]{1,64}$/.test(metadata.ver)) {
-    throw new Error('Claude ha restituito una versione dell’Artifact non valida.');
-  }
-
-  const frameUrl = `https://${uuid}.frame.claudeusercontent.com/_f/${metadata.ver}/`;
-  const frameResponse = await fetch(frameUrl, {
-    headers: { Accept: 'text/html', Referer: referer, 'User-Agent': CLAUDE_APP_USER_AGENT },
-  });
-  if (!frameResponse.ok) {
-    throw new Error(`Non riesco a scaricare il contenuto dell’Artifact (errore ${frameResponse.status}).`);
-  }
-  const html = await frameResponse.text();
-  if (html.length > MAX_BYTES) throw new Error('Il contenuto dell’Artifact supera il limite di 12 MB.');
-  return html;
+function subjectTitleKey(value: string): string {
+  return normText(value.replace(/^\s*quiz\s+attivo\s*[·|—:-]\s*/i, ''));
 }
 
 export default function Subjects() {
   const router = useRouter();
   const { isWide } = useLayout();
-  const { data, setActiveSubject, deleteSubject, applyImportPlan } = useStore();
+  const {
+    data,
+    setActiveSubject,
+    deleteSubject,
+    applyImportPlan,
+    updateSettings,
+    updateSubjectArtifact,
+  } = useStore();
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [busySubjectId, setBusySubjectId] = useState<string | null>(null);
@@ -93,6 +60,7 @@ export default function Subjects() {
   const [defaultOrigin, setDefaultOrigin] = useState<DefaultOrigin>('auto');
   const [target, setTarget] = useState<string>('auto');
   const [approve, setApprove] = useState(false);
+  const [pendingPdfReplacement, setPendingPdfReplacement] = useState<PdfSubjectIndex | null>(null);
 
   let parsed: ParsedSubject | null = null;
   let parseError: string | null = null;
@@ -108,16 +76,16 @@ export default function Subjects() {
     if (!parsed) return undefined;
     if (target === 'new') return undefined;
     if (target !== 'auto') return data.subjects.find((s) => s.id === target);
+    const sourceUrl = loaded?.sourceUrl ?? parsed.sourceUrl;
+    const bySource = sourceUrl
+      ? data.subjects.find((s) => sourceUrlKey(s.sourceUrl) === sourceUrlKey(sourceUrl))
+      : undefined;
     const key = parsed.subjectKey;
     const byKey = key ? data.subjects.find((s) => s.subjectKey === key) : undefined;
-    const sourceUrl = loaded?.sourceUrl ?? parsed.sourceUrl;
-    const bySource = sourceUrl ? data.subjects.find((s) => s.sourceUrl === sourceUrl) : undefined;
     return (
-      byKey ??
       bySource ??
-      data.subjects.find(
-        (s) => !(key && s.subjectKey) && s.title.trim().toLowerCase() === parsed!.title.trim().toLowerCase(),
-      )
+      byKey ??
+      data.subjects.find((s) => subjectTitleKey(s.title) === subjectTitleKey(parsed!.title))
     );
   }, [parsed, target, data.subjects, loaded?.sourceUrl]);
 
@@ -162,8 +130,21 @@ export default function Subjects() {
     setBusy(true);
     setBusySubjectId(subjectId ?? null);
     try {
-      const text = CLAUDE_ARTIFACT_RE.test(u)
-        ? await fetchClaudeArtifactHtml(u)
+      let artifact: Loaded['artifact'];
+      const claudeUrl = normalizeArtifactUrl(u);
+      const text = claudeUrl
+        ? await (async () => {
+            const version = await getArtifactVersion(claudeUrl);
+            const html = await downloadArtifact(version.uuid, version.ver, claudeUrl);
+            const updated = /\bQUESTIONS_UPDATED\s*=\s*(?:"([^"]*)"|'([^']*)'|(\d+))/i.exec(html);
+            artifact = {
+              artifactFrameUuid: version.uuid,
+              artifactRemoteVer: version.ver,
+              artifactRemoteUpdated: updated?.[1] ?? updated?.[2] ?? updated?.[3],
+              artifactLastCheck: Date.now(),
+            };
+            return html;
+          })()
         : await (async () => {
             const res = await fetch(u);
             if (!res.ok) throw new Error(`Il server ha risposto con errore ${res.status}.`);
@@ -178,7 +159,7 @@ export default function Subjects() {
       }
       const name = u.split('?')[0].split('/').pop() || 'materia';
       setUrl(u);
-      setLoaded({ text, fileName: name, sourceUrl: u });
+      setLoaded({ text, fileName: name, sourceUrl: claudeUrl ?? u, artifact });
       setTarget(subjectId ?? 'auto');
       setApprove(false);
     } catch (e) {
@@ -197,15 +178,64 @@ export default function Subjects() {
 
   const confirmImport = () => {
     if (!parsed || !plan) return;
-    applyImportPlan({
+    const subjectId = applyImportPlan({
       target: targetSubject,
       parsed,
       plan,
       approveModified: approve,
-      sourceUrl: loaded?.sourceUrl ?? parsed.sourceUrl,
+      sourceUrl: normalizeArtifactUrl(loaded?.sourceUrl ?? parsed.sourceUrl) ?? loaded?.sourceUrl ?? parsed.sourceUrl,
     });
+    if (loaded?.artifact) updateSubjectArtifact(subjectId, loaded.artifact);
     setLoaded(null);
     Alert.alert('Importazione completata', `"${parsed.title}" è ora la materia attiva.`);
+  };
+
+  const pickPdfList = async () => {
+    setError(null);
+    setBusy(true);
+    let temporaryCopy: File | null = null;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+        base64: false,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (asset.size && asset.size > MAX_PDF_BYTES) throw new Error('Il PDF supera il limite di 20 MB.');
+      let bytes: Uint8Array;
+      if (Platform.OS === 'web' && asset.file) {
+        bytes = new Uint8Array(await asset.file.arrayBuffer());
+      } else {
+        temporaryCopy = new File(asset.uri);
+        bytes = await temporaryCopy.bytes();
+      }
+      if (bytes.byteLength > MAX_PDF_BYTES) throw new Error('Il PDF supera il limite di 20 MB.');
+      const extracted = extractPdfArtifactIndex(bytes);
+      const next: PdfSubjectIndex = { ...extracted, caricatoIl: Date.now() };
+      const currentDate = data.settings.pdfSubjectIndex?.dataPdf;
+      if (currentDate && next.dataPdf && next.dataPdf < currentDate) {
+        setPendingPdfReplacement(next);
+      } else {
+        savePdfIndex(next);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (temporaryCopy) {
+        try {
+          await temporaryCopy.delete();
+        } catch {
+          // Il PDF non viene salvato dall’app; un’eventuale copia temporanea resta gestita dal sistema.
+        }
+      }
+      setBusy(false);
+    }
+  };
+
+  const savePdfIndex = (index: PdfSubjectIndex) => {
+    updateSettings({ pdfSubjectIndex: index });
+    setPendingPdfReplacement(null);
   };
 
   const shareSubject = async (subject: Subject) => {
@@ -235,11 +265,36 @@ export default function Subjects() {
     ? [...new Set(parsed.questions.flatMap((q) => q.sourceCategories ?? []))].join(', ')
     : '';
   const multi = parsed ? parsed.questions.filter((q) => (q.lessonIds?.length ?? 0) > 1).length : 0;
+  const withoutLesson = parsed
+    ? parsed.questions.filter((q) => !(q.lz > 0) && !(q.lessonIds?.length)).length
+    : 0;
 
   return (
+    <>
     <Screen title="Materie" onBack={() => router.back()}>
       <View style={{ flexDirection: isWide ? 'row' : 'column', gap: 14, alignItems: 'flex-start' }}>
         <View style={isWide ? { flex: 1, minWidth: 0, gap: 14 } : { width: '100%', gap: 14 }}>
+      <Card>
+        <H2>Elenco materie da PDF</H2>
+        <P color={colors.mutedForeground} style={{ fontSize: 14 }}>
+          Carica il PDF con l’elenco dei link Claude. Il PDF viene letto sul dispositivo e non viene conservato.
+        </P>
+        {data.settings.pdfSubjectIndex ? (
+          <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+            {data.settings.pdfSubjectIndex.link.length} link salvati
+            {data.settings.pdfSubjectIndex.dataPdf ? ` · PDF del ${String(data.settings.pdfSubjectIndex.dataPdf).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}` : ''}
+          </P>
+        ) : null}
+        <Btn title="Carica PDF" icon="file-text" onPress={() => void pickPdfList()} loading={busy} />
+        {data.settings.pdfSubjectIndex ? (
+          <Btn
+            title="Apri Materie dal PDF"
+            variant="ghost"
+            icon="list"
+            onPress={() => router.push('/pdf-subjects')}
+          />
+        ) : null}
+      </Card>
       {data.subjects.length === 0 && <Notice>Nessuna materia presente: importane una qui sotto.</Notice>}
       {shareError && <Notice tone="danger">{shareError}</Notice>}
       {data.subjects.map((s) => {
@@ -376,6 +431,9 @@ export default function Subjects() {
           <P style={{ fontSize: 14.5 }}>
             {parsed.questions.length} domande riconosciute · {parsed.lessons.length} lezioni · {multi} con più lezioni
           </P>
+          {withoutLesson > 0 ? (
+            <Notice>{withoutLesson} domande senza lezione: non saranno selezionabili per capitolo.</Notice>
+          ) : null}
           <P color={colors.mutedForeground} style={{ fontSize: 14 }}>
             Categorie: {cats}
           </P>
@@ -385,6 +443,16 @@ export default function Subjects() {
             <Count n={plan.modified.length} label="Modificate" color={colors.accentForeground} />
             <Count n={parsed.discarded.length} label="Scartate" color={colors.destructive} />
           </View>
+          {plan.lessonCompleted > 0 ? (
+            <P color={colors.success} style={{ fontSize: 14 }}>
+              Lezioni completate: {plan.lessonCompleted} domande
+            </P>
+          ) : null}
+          {plan.missing > 0 ? (
+            <Notice>
+              {plan.missing} domande non più presenti nella versione online (restano nell’app).
+            </Notice>
+          ) : null}
 
           <Label>Materia di destinazione</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -457,6 +525,36 @@ export default function Subjects() {
         </View>
       </View>
     </Screen>
+    <Modal
+      transparent
+      visible={pendingPdfReplacement !== null}
+      animationType="fade"
+      onRequestClose={() => setPendingPdfReplacement(null)}
+    >
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          padding: 22,
+          backgroundColor: 'rgba(18, 20, 31, 0.55)',
+        }}
+      >
+        <View style={{ backgroundColor: colors.card, padding: 20, borderRadius: radius.base, gap: 12 }}>
+          <H2>Sostituire l’elenco PDF?</H2>
+          <P>
+            La data del PDF selezionato ({pendingPdfReplacement?.dataPdf ? String(pendingPdfReplacement.dataPdf).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1') : 'non indicata'}) è precedente a quella
+            salvata ({String(data.settings.pdfSubjectIndex?.dataPdf ?? '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}). Vuoi sostituire comunque i link?
+          </P>
+          <Btn
+            title="Sostituisci elenco"
+            icon="check"
+            onPress={() => pendingPdfReplacement && savePdfIndex(pendingPdfReplacement)}
+          />
+          <Btn title="Annulla" variant="ghost" onPress={() => setPendingPdfReplacement(null)} />
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 }
 

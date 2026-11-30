@@ -29,6 +29,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Da questa schermata puoi scegliere la materia da studiare, aggiornarla da un nuovo file o dal suo link, oppure eliminarla. I file HTML vengono letti senza eseguire il loro codice.',
       'Con Aggiungi domande puoi incollare domande nuove usando le righe LEZIONI, FONTE, DOMANDA, CORRETTA ed ERRATA. Tocca Controlla per vedere gli errori e l’anteprima: le domande già presenti non vengono duplicate e i progressi restano invariati.',
       'Condividi materia crea un file della materia e delle sue domande, senza statistiche o dati personali. Puoi inviarlo ai colleghi; chi lo riceve può importarlo da Aggiorna da file.',
+      'Con Elenco materie da PDF carica un PDF con link Claude. Il PDF non viene conservato: restano solo i link. In Materie dal PDF puoi controllare le materie nuove o aggiornate, selezionare quali importare e confermare prima di sostituire domande modificate.',
     ],
   },
   {
@@ -69,11 +70,18 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'L’app controlla gli aggiornamenti quando la apri e quando torni a usarla. Se resta aperta, fa anche un controllo periodico ogni 6 ore.',
       'Quando è disponibile una versione nuova, tocca Scarica aggiornamento. Il browser scarica l’APK; poi apri la notifica del download o la cartella Download e tocca Aggiorna o Installa. Le materie e i progressi restano sul telefono.',
       'Se Android chiede al browser il permesso di installare app, attiva Consenti da questa fonte e torna alla schermata di installazione.',
+      'Su Android puoi attivare il controllo automatico delle materie: parte dopo il caricamento dei dati e controlla al massimo una volta ogni 24 ore. Le novità appaiono nella Home; nessuna domanda viene applicata senza conferma.',
     ],
   },
 ];
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: '1.0.17',
+    title: 'Materie da PDF e aggiornamenti controllati',
+    summary:
+      'Importa i link dal PDF, ricevi gli aggiornamenti delle materie su Android e applicali solo dopo averli controllati.',
+  },
   {
     version: '1.0.16',
     title: 'Quiz personalizzato e layout adattivo',

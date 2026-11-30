@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   defaultSettings,
   type AppData,
@@ -11,6 +11,7 @@ import {
   type Settings,
   type Subject,
   type QuizPreferences,
+  type PendingSubjectUpdate,
 } from '../domain/types';
 import {
   allCategories,
@@ -23,8 +24,15 @@ import {
 } from '../domain/quiz/engine';
 import { MASTERY_LOG_LIMIT, rebuildMissingAnswerLogs } from '../domain/quiz/mastery';
 import { normalizeQuizSettings, saveQuizPreferenceForSubject } from '../domain/quiz/preferences';
-import { applyImport, type ImportPlan } from '../domain/import/merge';
+import { applyImport, planImport, type ImportPlan } from '../domain/import/merge';
 import type { ParsedSubject } from '../domain/import/parse';
+import { parseSubjectText } from '../domain/import/parse';
+import {
+  downloadArtifact,
+  extractArtifactUpdatedAt,
+  getArtifactVersion,
+  normalizeArtifactUrl,
+} from '../domain/import/claudeArtifacts';
 import { fetchLatestRelease, isNewer } from './releases';
 import { restoreAppData, type RestoreMode } from './restore';
 import seed from './seedData';
@@ -34,6 +42,25 @@ const SUBJECT_KEY = (id: string) => `${KEY}:subject:${id}`;
 const SESSION_KEY = (id: string) => `${KEY}:session:${id}`;
 const MAX_SESSIONS = 300;
 const SIX_HOURS = 6 * 60 * 60 * 1000;
+const SUBJECT_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
+
+export type SubjectUpdateOffer = PendingSubjectUpdate;
+
+export function subjectUpdateSignature(offers: SubjectUpdateOffer[], newPdfSubjectCount: number): string {
+  return JSON.stringify({
+    offers: offers
+      .map((offer) => [
+        offer.subjectId,
+        offer.sourceUrl,
+        offer.remoteVer,
+        offer.added,
+        offer.modified,
+        offer.lessonCompleted,
+      ])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    newPdfSubjectCount,
+  });
+}
 
 interface Meta {
   schema: 1;
@@ -71,6 +98,11 @@ function migrate(meta: Meta): Meta {
       ...settings,
       quizPrefs: settings.quizPrefs ?? {},
       lastQuizSubjectId: settings.lastQuizSubjectId ?? null,
+      pdfSubjectIndex: settings.pdfSubjectIndex ?? null,
+      autoSubjectUpdates: settings.autoSubjectUpdates ?? true,
+      subjectUpdateLastCheck: settings.subjectUpdateLastCheck ?? null,
+      subjectUpdateDismissedKey: settings.subjectUpdateDismissedKey ?? null,
+        pendingSubjectUpdates: settings.pendingSubjectUpdates ?? [],
     },
   };
 }
@@ -156,6 +188,14 @@ interface Store {
   saveQuizPreferences: (subjectId: string, preferences: QuizPreferences) => void;
   checkUpdates: (manual: boolean) => Promise<void>;
   checkingUpdates: boolean;
+  subjectUpdateOffers: SubjectUpdateOffer[];
+  newPdfSubjectCount: number;
+  checkingSubjectUpdates: boolean;
+  checkSubjectUpdates: (manual: boolean) => Promise<void>;
+  updateSubjectArtifact: (
+    id: string,
+    metadata: Pick<Subject, 'artifactFrameUuid' | 'artifactRemoteVer' | 'artifactRemoteUpdated' | 'artifactLastCheck'>,
+  ) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -175,11 +215,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<AppData>(() => ({ ...initialData(), subjects: [], activeSubjectId: null }));
   const [checkingUpdates, setChecking] = useState(false);
+  const [subjectUpdateOffers, setSubjectUpdateOffers] = useState<SubjectUpdateOffer[]>(data.settings.pendingSubjectUpdates);
+  const [newPdfSubjectCount, setNewPdfSubjectCount] = useState(0);
+  const [checkingSubjectUpdates, setCheckingSubjectUpdates] = useState(false);
   const dataRef = useRef<AppData>(data);
   const persisted = useRef<Persisted>({ metaSig: null, subjects: new Map(), sessions: new Map() });
   const writeChain = useRef<Promise<void>>(Promise.resolve());
   const readyRef = useRef(false);
   const updateCheckInFlight = useRef<Promise<void> | null>(null);
+  const subjectUpdateCheckInFlight = useRef<Promise<void> | null>(null);
+  const pdfListSignature = useRef<string | null>(null);
 
   const update = useCallback((fn: (d: AppData) => AppData) => {
     const next = fn(dataRef.current);
@@ -347,6 +392,145 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       clearInterval(id);
     };
   }, [status, checkUpdates]);
+
+  const checkSubjectUpdates = useCallback(
+    (manual: boolean) => {
+      if (Platform.OS !== 'android') return Promise.resolve();
+      if (subjectUpdateCheckInFlight.current) return subjectUpdateCheckInFlight.current;
+      const current = dataRef.current;
+      if (!manual && !current.settings.autoSubjectUpdates) return Promise.resolve();
+      const lastCheck = current.settings.subjectUpdateLastCheck;
+      if (!manual && lastCheck !== null && Date.now() - lastCheck < SUBJECT_CHECK_INTERVAL) {
+        return Promise.resolve();
+      }
+
+      const request = (async () => {
+        setCheckingSubjectUpdates(true);
+        const checkedAt = Date.now();
+        const metadataById = new Map<string, Partial<Subject>>();
+        const offersById = new Map(
+          (current.settings.pendingSubjectUpdates ?? []).map((offer) => [offer.subjectId, offer]),
+        );
+        try {
+          for (const subject of current.subjects) {
+            const sourceUrl = normalizeArtifactUrl(subject.sourceUrl);
+            if (!sourceUrl) continue;
+            try {
+              const version = await getArtifactVersion(sourceUrl, subject.artifactFrameUuid, 25_000);
+              if (version.ver === subject.artifactRemoteVer) {
+                metadataById.set(subject.id, {
+                  artifactFrameUuid: version.uuid,
+                  artifactRemoteVer: version.ver,
+                  artifactLastCheck: checkedAt,
+                });
+                continue;
+              }
+              const html = await downloadArtifact(version.uuid, version.ver, sourceUrl, 25_000);
+              const parsed = parseSubjectText(html, subject.title, 'auto');
+              parsed.sourceUrl = sourceUrl;
+              const plan = planImport(subject, parsed);
+              const remoteUpdated = extractArtifactUpdatedAt(html);
+              metadataById.set(subject.id, {
+                artifactFrameUuid: version.uuid,
+                artifactRemoteVer: version.ver,
+                artifactRemoteUpdated: remoteUpdated,
+                artifactLastCheck: checkedAt,
+              });
+              if (plan.added.length || plan.modified.length || plan.lessonCompleted) {
+                offersById.set(subject.id, {
+                  subjectId: subject.id,
+                  title: parsed.title || subject.title,
+                  sourceUrl,
+                  remoteVer: version.ver,
+                  added: plan.added.length,
+                  modified: plan.modified.length,
+                  lessonCompleted: plan.lessonCompleted,
+                });
+              } else {
+                offersById.delete(subject.id);
+              }
+            } catch {
+              // I controlli automatici non interrompono l’avvio e non mostrano errori di rete.
+            }
+          }
+
+          const sourceUrls = new Set(
+            current.subjects
+              .map((subject) => normalizeArtifactUrl(subject.sourceUrl))
+              .filter((value): value is string => !!value),
+          );
+          const pdfLinks = current.settings.pdfSubjectIndex?.link ?? [];
+          const uninstalled = new Set(
+            pdfLinks
+              .map(({ url }) => normalizeArtifactUrl(url))
+              .filter((value): value is string => !!value && !sourceUrls.has(value)),
+          );
+          const offers = [...offersById.values()];
+          setSubjectUpdateOffers(offers);
+          setNewPdfSubjectCount(uninstalled.size);
+          update((d) => ({
+            ...d,
+            subjects: d.subjects.map((subject) => {
+              const patch = metadataById.get(subject.id);
+              return patch ? { ...subject, ...patch } : subject;
+            }),
+            settings: {
+              ...d.settings,
+              subjectUpdateLastCheck: checkedAt,
+              pendingSubjectUpdates: offers,
+            },
+          }));
+        } finally {
+          setCheckingSubjectUpdates(false);
+          subjectUpdateCheckInFlight.current = null;
+        }
+      })();
+      subjectUpdateCheckInFlight.current = request;
+      return request;
+    },
+    [update],
+  );
+
+  useEffect(() => {
+    if (status !== 'ready' || Platform.OS !== 'android') return;
+    const index = data.settings.pdfSubjectIndex;
+    const signature = JSON.stringify([index?.dataPdf ?? null, index?.caricatoIl ?? null, index?.link ?? []]);
+    if (pdfListSignature.current === null) {
+      pdfListSignature.current = signature;
+    } else if (pdfListSignature.current !== signature) {
+      pdfListSignature.current = signature;
+      void checkSubjectUpdates(true);
+    }
+  }, [status, data.settings.pdfSubjectIndex, checkSubjectUpdates]);
+
+  useEffect(() => {
+    if (status !== 'ready') return;
+    setSubjectUpdateOffers(data.settings.pendingSubjectUpdates ?? []);
+    const installed = new Set(
+      data.subjects
+        .map((subject) => normalizeArtifactUrl(subject.sourceUrl))
+        .filter((value): value is string => !!value),
+    );
+    const uninstalled = new Set(
+      (data.settings.pdfSubjectIndex?.link ?? [])
+        .map(({ url }) => normalizeArtifactUrl(url))
+        .filter((value): value is string => !!value && !installed.has(value)),
+    );
+    setNewPdfSubjectCount(uninstalled.size);
+  }, [status, data.settings.pendingSubjectUpdates, data.settings.pdfSubjectIndex, data.subjects]);
+
+  useEffect(() => {
+    if (status !== 'ready' || Platform.OS !== 'android' || !data.settings.autoSubjectUpdates) return;
+    const lastCheck = data.settings.subjectUpdateLastCheck;
+    if (lastCheck === null || Date.now() - lastCheck >= SUBJECT_CHECK_INTERVAL) {
+      void checkSubjectUpdates(false);
+    }
+  }, [
+    status,
+    data.settings.autoSubjectUpdates,
+    data.settings.subjectUpdateLastCheck,
+    checkSubjectUpdates,
+  ]);
 
   // ---- azioni ----
   const setActiveSubject = useCallback(
@@ -623,7 +807,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [restoreBackup]);
 
   const updateSettings = useCallback(
-    (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } })),
+    (patch: Partial<Settings>) =>
+      update((d) => ({
+        ...d,
+        settings: {
+          ...d.settings,
+          ...patch,
+          ...(patch.pdfSubjectIndex !== undefined ? { subjectUpdateDismissedKey: null } : {}),
+        },
+      })),
+    [update],
+  );
+
+  const updateSubjectArtifact = useCallback<Store['updateSubjectArtifact']>(
+    (id, metadata) => {
+      update((d) => ({
+        ...d,
+        subjects: d.subjects.map((subject) =>
+          subject.id === id ? { ...subject, ...metadata, updatedAt: Date.now() } : subject,
+        ),
+        settings: {
+          ...d.settings,
+          pendingSubjectUpdates: (d.settings.pendingSubjectUpdates ?? []).filter(
+            (offer) => offer.subjectId !== id,
+          ),
+        },
+      }));
+    },
     [update],
   );
 
@@ -676,6 +886,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     saveQuizPreferences,
     checkUpdates,
     checkingUpdates,
+    subjectUpdateOffers,
+    newPdfSubjectCount,
+    checkingSubjectUpdates,
+    checkSubjectUpdates,
+    updateSubjectArtifact,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

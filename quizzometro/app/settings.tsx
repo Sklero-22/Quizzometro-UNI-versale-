@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { TextInput } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { Btn, Card, H2, Label, Notice, P, Screen } from '../src/components/ui';
 import { INSTALLED_VERSION, isNewer, parseRepo, UPDATE_ACTION_LABEL, UPDATE_NOTE } from '../src/data/releases';
 import { useStore } from '../src/data/store';
@@ -10,7 +10,14 @@ import { UpdateInstructionsModal } from '../src/components/UpdateInstructionsMod
 
 export default function Settings() {
   const router = useRouter();
-  const { data, updateSettings, checkUpdates, checkingUpdates } = useStore();
+  const {
+    data,
+    updateSettings,
+    checkUpdates,
+    checkingUpdates,
+    checkSubjectUpdates,
+    checkingSubjectUpdates,
+  } = useStore();
   const { busy, install, instructionsVisible, confirmDownload, cancelDownload } = useInstall();
   const s = data.settings;
   const [repo, setRepo] = useState(s.repoUrl);
@@ -62,6 +69,46 @@ export default function Settings() {
         <Btn title="Salva" variant="ghost" onPress={save} />
         <Btn title="Controlla ora" icon="refresh-cw" onPress={check} loading={checkingUpdates} />
       </Card>
+
+      {Platform.OS === 'android' ? (
+        <Card>
+          <H2>Aggiornamenti materie</H2>
+          <P color={colors.mutedForeground} style={{ fontSize: 14 }}>
+            All’avvio, controlla in background le materie Claude al massimo una volta ogni 24 ore. Le domande non
+            vengono mai sostituite senza la tua conferma.
+          </P>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <P style={{ flex: 1, fontSize: 14 }}>Controlla automaticamente</P>
+            <Switch
+              value={s.autoSubjectUpdates}
+              onValueChange={(value) => updateSettings({ autoSubjectUpdates: value })}
+              trackColor={{ false: colors.input, true: colors.accent }}
+              thumbColor={s.autoSubjectUpdates ? colors.primary : colors.card}
+            />
+          </View>
+          <Btn
+            title="Controlla ora"
+            icon="refresh-cw"
+            loading={checkingSubjectUpdates}
+            disabled={checkingSubjectUpdates}
+            onPress={() => void checkSubjectUpdates(true)}
+          />
+          <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+            Ultimo controllo:{' '}
+            {s.subjectUpdateLastCheck
+              ? new Date(s.subjectUpdateLastCheck).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' })
+              : 'mai'}
+          </P>
+          {s.pdfSubjectIndex ? (
+            <Btn
+              title={`Apri elenco PDF (${s.pdfSubjectIndex.link.length} link)`}
+              variant="ghost"
+              icon="list"
+              onPress={() => router.push('/pdf-subjects')}
+            />
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card>
         <H2>Stato</H2>

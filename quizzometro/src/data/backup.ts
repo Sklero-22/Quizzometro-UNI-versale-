@@ -22,6 +22,10 @@ const subject = z.object({
   questions: z.array(question),
   lessons: z.array(z.object({ number: z.number(), title: z.string() })).optional(),
   sourceUrl: z.string().optional(),
+  artifactFrameUuid: z.string().optional(),
+  artifactRemoteVer: z.string().optional(),
+  artifactRemoteUpdated: z.string().optional(),
+  artifactLastCheck: z.number().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -94,6 +98,23 @@ const appData = z.object({
     dismissedTag: z.string().nullable(),
     quizPrefs: z.record(z.string(), quizPreference).default({}),
     lastQuizSubjectId: z.string().nullable().default(null),
+    pdfSubjectIndex: z.object({
+      dataPdf: z.string().nullable(),
+      caricatoIl: z.number(),
+      link: z.array(z.object({ url: z.string().url(), ordine: z.number().int().nonnegative() })),
+    }).nullable().default(null),
+    autoSubjectUpdates: z.boolean().default(true),
+    subjectUpdateLastCheck: z.number().nullable().default(null),
+    subjectUpdateDismissedKey: z.string().nullable().default(null),
+    pendingSubjectUpdates: z.array(z.object({
+      subjectId: z.string(),
+      title: z.string(),
+      sourceUrl: z.string().url(),
+      remoteVer: z.string(),
+      added: z.number().int().nonnegative(),
+      modified: z.number().int().nonnegative(),
+      lessonCompleted: z.number().int().nonnegative(),
+    })).default([]),
   }),
 });
 

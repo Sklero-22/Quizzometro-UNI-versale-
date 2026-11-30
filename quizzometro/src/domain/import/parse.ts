@@ -260,6 +260,22 @@ function toLessonIds(v: unknown): number[] {
   return out;
 }
 
+function inferLessonFromCode(v: unknown, lessons: Map<number, string>): number | undefined {
+  const code = str(v);
+  const simple = /^[A-Z](\d+)\.\d+$/i.exec(code);
+  if (simple) {
+    const number = Number(simple[1]);
+    if (lessons.has(number)) return number;
+  }
+  const moduleLesson = /^A(\d+)\.(\d+)\.\d+$/i.exec(code);
+  if (moduleLesson) {
+    const prefix = `M${moduleLesson[1]} · ${moduleLesson[2]}.`;
+    const lesson = [...lessons.entries()].find(([, title]) => title.trim().startsWith(prefix));
+    if (lesson) return lesson[0];
+  }
+  return undefined;
+}
+
 function parseLessons(arr: unknown): Lesson[] {
   if (!Array.isArray(arr)) return [];
   const out: Lesson[] = [];
@@ -319,7 +335,7 @@ export function parseSubjectText(
   const title = (root && str(firstDefined(root, TITLE_KEYS))) || htmlTitle || fileBase || 'Materia importata';
 
   const lessonMap = new Map<number, string>();
-  const rawLessons = root ? firstDefined(root, ['lezioni', 'lessons']) : htmlLessons;
+  const rawLessons = root ? firstDefined(root, ['lezioni', 'lessons', 'LESSONS']) : htmlLessons;
   for (const l of parseLessons(rawLessons)) lessonMap.set(l.number, l.title);
 
   const discarded: Discarded[] = [];
@@ -392,10 +408,14 @@ export function parseSubjectText(
       return;
     }
 
-    let lessonIds = toLessonIds(firstDefined(entry, ['lessonIds', 'lezioni', 'lz', 'lessons', 'Ls']));
+    let lessonIds = toLessonIds(firstDefined(entry, ['lessonIds', 'lezioni', 'lz', 'lessons', 'Ls', 'L']));
     lessonIds = lessonIds.filter((n) => n > 0);
+    if (!lessonIds.length) {
+      const inferred = inferLessonFromCode(firstDefined(entry, ['id', 'codice', 'code']), lessonMap);
+      if (inferred !== undefined) lessonIds = [inferred];
+    }
     const lz = lessonIds[0] ?? 0;
-    const entryTit = str(entry.tit);
+    const entryTit = str(firstDefined(entry, ['tit', 'lt']));
     if (entryTit && lz && !lessonMap.has(lz)) lessonMap.set(lz, entryTit);
     const tit = (lz && lessonMap.get(lz)) || entryTit || '';
 

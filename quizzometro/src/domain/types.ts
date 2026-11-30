@@ -27,8 +27,29 @@ export interface Subject {
   questions: Question[];
   lessons?: Lesson[];
   sourceUrl?: string;
+  artifactFrameUuid?: string;
+  artifactRemoteVer?: string;
+  artifactRemoteUpdated?: string;
+  artifactLastCheck?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface PdfSubjectIndex {
+  /** Data dichiarata nel PDF, nel formato ISO YYYY-MM-DD oppure null. */
+  dataPdf: string | null;
+  caricatoIl: number;
+  link: { url: string; ordine: number }[];
+}
+
+export interface PendingSubjectUpdate {
+  subjectId: string;
+  title: string;
+  sourceUrl: string;
+  remoteVer: string;
+  added: number;
+  modified: number;
+  lessonCompleted: number;
 }
 
 export interface QStat {
@@ -113,6 +134,11 @@ export interface Settings {
   dismissedTag: string | null;
   quizPrefs: Record<string, QuizPreferences>;
   lastQuizSubjectId: string | null;
+  pdfSubjectIndex: PdfSubjectIndex | null;
+  autoSubjectUpdates: boolean;
+  subjectUpdateLastCheck: number | null;
+  subjectUpdateDismissedKey: string | null;
+  pendingSubjectUpdates: PendingSubjectUpdate[];
 }
 
 export interface AppData {
@@ -137,4 +163,9 @@ export const defaultSettings = (): Settings => ({
   dismissedTag: null,
   quizPrefs: {},
   lastQuizSubjectId: null,
+  pdfSubjectIndex: null,
+  autoSubjectUpdates: true,
+  subjectUpdateLastCheck: null,
+  subjectUpdateDismissedKey: null,
+  pendingSubjectUpdates: [],
 });

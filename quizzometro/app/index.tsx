@@ -5,7 +5,7 @@ import { Feather } from '@expo/vector-icons';
 import { BrandMark, Btn, Card, Empty, P, Screen } from '../src/components/ui';
 import { WELCOME_HIDE_KEY, WelcomeModal } from '../src/components/WelcomeModal';
 import { useLayout } from '../src/components/layout';
-import { hasNewerRelease, useStore } from '../src/data/store';
+import { hasNewerRelease, subjectUpdateSignature, useStore } from '../src/data/store';
 import {
   getReleaseNote,
   RELEASE_NOTE_SEEN_KEY,
@@ -35,13 +35,26 @@ export default function Home() {
   const { isWide, isTablet, maxContentWidth } = useLayout();
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: HomeSection }>();
-  const { data, activeSubject, activeSession, updateSettings } = useStore();
+  const {
+    data,
+    activeSubject,
+    activeSession,
+    updateSettings,
+    subjectUpdateOffers,
+    newPdfSubjectCount,
+    checkingSubjectUpdates,
+  } = useStore();
   const { install, instructionsVisible, confirmDownload, cancelDownload } = useInstall();
   const [section, setSection] = useState<HomeSection>(() => (params.section === 'quiz' ? 'quiz' : 'today'));
   const [releaseNoteStatus, setReleaseNoteStatus] = useState<'checking' | 'shown' | 'done'>('checking');
   const [welcomeStatus, setWelcomeStatus] = useState<'checking' | 'visible' | 'done'>('checking');
   const release = data.settings.latestRelease;
   const newer = hasNewerRelease(data) && release && data.settings.dismissedTag !== release.tag ? release : null;
+  const subjectUpdateKey = subjectUpdateSignature(subjectUpdateOffers, newPdfSubjectCount);
+  const showSubjectUpdate =
+    Platform.OS === 'android' &&
+    (subjectUpdateOffers.length > 0 || newPdfSubjectCount > 0) &&
+    data.settings.subjectUpdateDismissedKey !== subjectUpdateKey;
 
   useEffect(() => {
     if (params.section === 'quiz') setSection('quiz');
@@ -203,29 +216,60 @@ export default function Home() {
 
   let content: React.ReactNode;
   if (section === 'today') {
-    content = activeSubject ? (
-      isWide ? (
-        <View style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <SubjectPanel subject={activeSubject} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
-            {activeSession ? <ResumeBanner session={activeSession} /> : null}
-            <RecentReview subject={activeSubject} />
-          </View>
-        </View>
-      ) : (
-        <>
-          <SubjectPanel subject={activeSubject} />
-          {activeSession ? <ResumeBanner session={activeSession} /> : null}
-          <RecentReview subject={activeSubject} />
-        </>
-      )
-    ) : (
-      <Card>
-        <Empty title="Nessuna materia" text="Importa un file JSON o HTML dalla schermata Materie per iniziare." />
-        <Btn title="Vai alle Materie" icon="book-open" onPress={() => router.push('/subjects')} testID="home-empty-subjects" />
-      </Card>
+    content = (
+      <>
+        {showSubjectUpdate ? (
+          <Card tone="accent">
+            <Text style={{ fontFamily: fonts.display, fontSize: 19, color: colors.text }}>
+              Aggiornamenti materie disponibili
+            </Text>
+            {newPdfSubjectCount > 0 ? (
+              <P style={{ fontSize: 14 }}>
+                {newPdfSubjectCount} {newPdfSubjectCount === 1 ? 'materia nuova' : 'materie nuove'} nell’elenco PDF.
+              </P>
+            ) : null}
+            {subjectUpdateOffers.map((offer) => (
+              <P key={offer.subjectId} style={{ fontSize: 13.5, lineHeight: 19 }}>
+                {offer.title}: {offer.added} nuove, {offer.modified} modificate, {offer.lessonCompleted} con lezione completata.
+              </P>
+            ))}
+            {checkingSubjectUpdates ? (
+              <P color={colors.mutedForeground} style={{ fontSize: 12 }}>Controllo in corso…</P>
+            ) : null}
+            <Btn title="Vedi e aggiorna" icon="arrow-right" onPress={() => router.push('/pdf-subjects')} />
+            <Btn
+              title="Più tardi"
+              variant="ghost"
+              small
+              onPress={() => updateSettings({ subjectUpdateDismissedKey: subjectUpdateKey })}
+            />
+          </Card>
+        ) : null}
+        {activeSubject ? (
+          isWide ? (
+            <View style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SubjectPanel subject={activeSubject} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
+                {activeSession ? <ResumeBanner session={activeSession} /> : null}
+                <RecentReview subject={activeSubject} />
+              </View>
+            </View>
+          ) : (
+            <>
+              <SubjectPanel subject={activeSubject} />
+              {activeSession ? <ResumeBanner session={activeSession} /> : null}
+              <RecentReview subject={activeSubject} />
+            </>
+          )
+        ) : (
+          <Card>
+            <Empty title="Nessuna materia" text="Importa un file JSON o HTML dalla schermata Materie per iniziare." />
+            <Btn title="Vai alle Materie" icon="book-open" onPress={() => router.push('/subjects')} testID="home-empty-subjects" />
+          </Card>
+        )}
+      </>
     );
   } else if (section === 'quiz') {
     content = activeSubject ? (

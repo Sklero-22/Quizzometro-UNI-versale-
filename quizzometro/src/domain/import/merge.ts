@@ -10,6 +10,8 @@ export interface ImportPlan {
   added: Question[];
   identical: Question[];
   modified: ModifiedPair[];
+  lessonCompleted: number;
+  missing: number;
 }
 
 function contentKey(q: Question): string {
@@ -31,7 +33,7 @@ function similarity(a: string, b: string): number {
 }
 
 export function planImport(existing: Subject | undefined, parsed: ParsedSubject): ImportPlan {
-  const plan: ImportPlan = { added: [], identical: [], modified: [] };
+  const plan: ImportPlan = { added: [], identical: [], modified: [], lessonCompleted: 0, missing: 0 };
   if (!existing) {
     plan.added = parsed.questions;
     return plan;
@@ -45,11 +47,19 @@ export function planImport(existing: Subject | undefined, parsed: ParsedSubject)
     byText.set(normText(q.q), q);
   });
   const claimed = new Set<string>();
+  const lessonCompletedIds = new Set<string>();
   parsed.questions.forEach((nq) => {
     const same = byKey.get(contentKey(nq));
     if (same) {
       plan.identical.push(nq);
       claimed.add(same.id);
+      const incomingLessons = nq.lessonIds?.length ? nq.lessonIds : nq.lz > 0 ? [nq.lz] : [];
+      if (
+        incomingLessons.length &&
+        (!same.lessonIds?.length || same.lz <= 0 || !same.tit)
+      ) {
+        lessonCompletedIds.add(same.id);
+      }
       return;
     }
     let cand: Question | undefined = nq.sourceId ? bySourceId.get(nq.sourceId) : undefined;
@@ -72,6 +82,8 @@ export function planImport(existing: Subject | undefined, parsed: ParsedSubject)
       plan.modified.push({ old: cand, next: nq });
     } else plan.added.push(nq);
   });
+  plan.lessonCompleted = lessonCompletedIds.size;
+  plan.missing = existing.questions.filter((q) => !claimed.has(q.id)).length;
   return plan;
 }
 
@@ -118,8 +130,13 @@ export function applyImport(
   plan.identical.forEach((nq) => {
     const q = byKey.get(contentKey(nq));
     if (!q) return;
+    const incomingLessons = nq.lessonIds?.length ? nq.lessonIds : nq.lz > 0 ? [nq.lz] : [];
     q.sourceCategories = mergeLists(q.sourceCategories, nq.sourceCategories);
     q.lessonIds = mergeLists(q.lessonIds, nq.lessonIds);
+    if (incomingLessons.length) {
+      if (q.lz <= 0) q.lz = nq.lz || incomingLessons[0];
+      if (!q.tit) q.tit = nq.tit || parsed.lessons.find((lesson) => lesson.number === q.lz)?.title || '';
+    }
     if (!q.exp && nq.exp) q.exp = nq.exp;
     if (!q.sourceId && nq.sourceId) q.sourceId = nq.sourceId;
     if (q.sourceCategories?.some(isExamCategory)) q.origin = 'exam';
