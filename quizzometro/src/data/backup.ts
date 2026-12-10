@@ -115,6 +115,8 @@ const appData = z.object({
       modified: z.number().int().nonnegative(),
       lessonCompleted: z.number().int().nonnegative(),
     })).default([]),
+    ignoredModifications: z.record(z.string(), z.array(z.string())).default({}),
+    pdfNewSubjectUrls: z.array(z.string().url()).default([]),
   }),
 });
 

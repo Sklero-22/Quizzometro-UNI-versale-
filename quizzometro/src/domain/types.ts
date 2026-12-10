@@ -139,6 +139,8 @@ export interface Settings {
   subjectUpdateLastCheck: number | null;
   subjectUpdateDismissedKey: string | null;
   pendingSubjectUpdates: PendingSubjectUpdate[];
+  ignoredModifications: Record<string, string[]>;
+  pdfNewSubjectUrls: string[];
 }
 
 export interface AppData {
@@ -168,4 +170,6 @@ export const defaultSettings = (): Settings => ({
   subjectUpdateLastCheck: null,
   subjectUpdateDismissedKey: null,
   pendingSubjectUpdates: [],
+  ignoredModifications: {},
+  pdfNewSubjectUrls: [],
 });

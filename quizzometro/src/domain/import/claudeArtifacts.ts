@@ -24,8 +24,12 @@ async function fetchTimed(
   url: string,
   init: RequestInit,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
@@ -34,6 +38,7 @@ async function fetchTimed(
     throw error;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -41,6 +46,7 @@ export async function getArtifactVersion(
   artifactUrl: string,
   cachedUuid?: string,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<ArtifactVersion> {
   const normalizedUrl = normalizeArtifactUrl(artifactUrl);
   if (!normalizedUrl) throw new Error('Il link non è un Artifact Claude valido.');
@@ -52,6 +58,7 @@ export async function getArtifactVersion(
       referer,
       { headers: { Accept: 'text/html', 'User-Agent': CLAUDE_APP_USER_AGENT } },
       timeoutMs,
+      signal,
     );
     if (!pageResponse.ok) {
       throw new Error(`Claude ha risposto con errore ${pageResponse.status} aprendo l’Artifact.`);
@@ -80,6 +87,7 @@ export async function getArtifactVersion(
       },
     },
     timeoutMs,
+    signal,
   );
   if (!metadataResponse.ok) {
     throw new Error(
@@ -104,6 +112,7 @@ export async function downloadArtifact(
   ver: string,
   artifactUrl?: string,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!/^[0-9a-f-]{36}$/i.test(uuid) || !/^[A-Za-z0-9._-]{1,64}$/.test(ver)) {
     throw new Error('I dati di versione dell’Artifact non sono validi.');
@@ -114,6 +123,7 @@ export async function downloadArtifact(
     frameUrl,
     { headers: { Accept: 'text/html', Referer: referer, 'User-Agent': CLAUDE_APP_USER_AGENT } },
     timeoutMs,
+    signal,
   );
   if (!frameResponse.ok) {
     throw new Error(`Non riesco a scaricare il contenuto dell’Artifact (errore ${frameResponse.status}).`);

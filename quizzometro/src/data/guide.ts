@@ -29,7 +29,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Da questa schermata puoi scegliere la materia da studiare, aggiornarla da un nuovo file o dal suo link, oppure eliminarla. I file HTML vengono letti senza eseguire il loro codice.',
       'Con Aggiungi domande puoi incollare domande nuove usando le righe LEZIONI, FONTE, DOMANDA, CORRETTA ed ERRATA. Tocca Controlla per vedere gli errori e l’anteprima: le domande già presenti non vengono duplicate e i progressi restano invariati.',
       'Condividi materia crea un file della materia e delle sue domande, senza statistiche o dati personali. Puoi inviarlo ai colleghi; chi lo riceve può importarlo da Aggiorna da file.',
-      'Con Elenco materie da PDF carica un PDF con link Claude. Il PDF non viene conservato: restano solo i link. In Materie dal PDF puoi controllare le materie nuove o aggiornate, selezionare quali importare e confermare prima di sostituire domande modificate.',
+      'Con Elenco materie da PDF carica un PDF con link Claude. Il PDF non viene conservato: restano solo i link. In Materie dal PDF controlli le materie nuove o aggiornate. Per ogni materia puoi confrontare tutte le modifiche, accettarle, ignorarle o ripristinarle in seguito. Le domande nuove e le lezioni completate si aggiungono con Importa/Aggiorna selezionate; le modifiche non accettate restano in attesa.',
     ],
   },
   {
@@ -76,6 +76,12 @@ export const GUIDE_SECTIONS: GuideSection[] = [
 ];
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: '1.0.18',
+    title: 'Aggiornamenti PDF più precisi',
+    summary:
+      'Controlli più rapidi e modifiche gestite per materia: confrontale, accettale, ignorale o ripristinale in seguito.',
+  },
   {
     version: '1.0.17',
     title: 'Materie da PDF e aggiornamenti controllati',

@@ -1,151 +1,237 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, Switch, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { Btn, Card, H2, Label, Notice, P, Screen } from '../src/components/ui';
 import { useStore } from '../src/data/store';
-import { downloadArtifact, extractArtifactUpdatedAt, getArtifactVersion, normalizeArtifactUrl } from '../src/domain/import/claudeArtifacts';
-import { planImport, type ImportPlan } from '../src/domain/import/merge';
-import { normText, parseSubjectText, type ParsedSubject } from '../src/domain/import/parse';
-import type { Subject } from '../src/domain/types';
+import { contentKey } from '../src/domain/import/merge';
+import {
+  clearRemoteCacheForUrls,
+  evaluate,
+  fetchRemoteBatch,
+  matchSubject,
+  type RemoteRequest,
+  type RemoteSubject,
+} from '../src/domain/import/subjectUpdates';
+import { normalizeArtifactUrl } from '../src/domain/import/claudeArtifacts';
+import type { AppData, Question, Subject } from '../src/domain/types';
 import { colors, fonts, radius } from '../src/theme';
 
 type RowStatus = 'loading' | 'new' | 'updated' | 'current' | 'error' | 'external';
+
+interface RemoteRow extends RemoteSubject {
+  loading?: boolean;
+  external?: boolean;
+}
 
 interface PdfSubjectRow {
   url: string;
   title: string;
   status: RowStatus;
-  error?: string;
+  remote: RemoteRow;
   target?: Subject;
-  parsed?: ParsedSubject;
-  plan?: ImportPlan;
-  frameUuid?: string;
-  remoteVer?: string;
-  remoteUpdated?: string;
+  evaluation: ReturnType<typeof evaluate>;
 }
 
-function titleKey(value: string): string {
-  return normText(value.replace(/^\s*quiz\s+attivo\s*[·|—:-]\s*/i, ''));
+function collectRequests(data: AppData): RemoteRequest[] {
+  const requests = new Map<string, RemoteRequest>();
+  for (const item of data.settings.pdfSubjectIndex?.link ?? []) {
+    const url = normalizeArtifactUrl(item.url);
+    if (url && !requests.has(url)) requests.set(url, { url });
+  }
+  for (const subject of data.subjects) {
+    const url = normalizeArtifactUrl(subject.sourceUrl);
+    if (!url) continue;
+    const existing = requests.get(url);
+    // Niente knownVer: questa schermata deve sempre poter mostrare il contenuto e le novità ancora da decidere,
+    // anche dopo un riavvio dell'app (cache vuota) o quando la versione online è già stata registrata.
+    requests.set(url, {
+      url,
+      knownUuid: subject.artifactFrameUuid ?? existing?.knownUuid,
+    });
+  }
+  return [...requests.values()];
 }
 
-function findSubject(subjects: Subject[], url: string, parsed?: ParsedSubject): Subject | undefined {
-  const normalizedUrl = normalizeArtifactUrl(url);
-  const bySource = subjects.find((subject) => {
-    const current = normalizeArtifactUrl(subject.sourceUrl);
-    return normalizedUrl ? current === normalizedUrl : subject.sourceUrl?.trim() === url.trim();
-  });
-  if (bySource) return bySource;
-  const byKey = parsed?.subjectKey
-    ? subjects.find((subject) => subject.subjectKey === parsed.subjectKey)
-    : undefined;
-  if (byKey) return byKey;
-  return parsed ? subjects.find((subject) => titleKey(subject.title) === titleKey(parsed.title)) : undefined;
+function QuestionVersion({ label, color, question }: { label: string; color: string; question: Question }) {
+  return (
+    <View style={{ gap: 5 }}>
+      <Text style={{ fontFamily: fonts.bodyBold, fontSize: 12, color }}>{label}</Text>
+      <P style={{ fontSize: 13.5, lineHeight: 19 }}>{question.q}</P>
+      <View style={{ gap: 3, paddingLeft: 6 }}>
+        {question.opts.map((option, index) => {
+          const correct = index === question.ci;
+          return (
+            <Text
+              key={`${question.id}-${index}`}
+              style={{
+                fontFamily: correct ? fonts.bodyBold : fonts.body,
+                fontSize: 12.5,
+                lineHeight: 18,
+                color: correct ? colors.success : colors.mutedForeground,
+              }}
+            >
+              {correct ? '✓ ' : '• '}{option}
+            </Text>
+          );
+        })}
+      </View>
+      <Text style={{ fontFamily: fonts.bodyBold, fontSize: 12, color: colors.success }}>
+        Risposta corretta: {question.opts[question.ci] ?? 'non indicata'}
+      </Text>
+    </View>
+  );
 }
 
 export default function PdfSubjects() {
   const router = useRouter();
-  const { data, applyImportPlan, updateSubjectArtifact, checkSubjectUpdates } = useStore();
-  const pdfLinks = data.settings.pdfSubjectIndex?.link ?? [];
-  const links = useMemo(() => {
-    const result = [...pdfLinks];
-    const seen = new Set(result.map(({ url }) => normalizeArtifactUrl(url) ?? url));
-    for (const subject of data.subjects) {
-      const url = normalizeArtifactUrl(subject.sourceUrl);
-      if (!url || seen.has(url)) continue;
-      seen.add(url);
-      result.push({ url, ordine: result.length + 1 });
-    }
-    return result.sort((a, b) => a.ordine - b.ordine);
-  }, [pdfLinks, data.subjects]);
-  const [rows, setRows] = useState<PdfSubjectRow[]>([]);
+  const { data, applyImportPlan, updateSubjectArtifact, updateSettings, checkSubjectUpdates } = useStore();
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const [remoteRows, setRemoteRows] = useState<RemoteRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [approveModified, setApproveModified] = useState(false);
+  const [progress, setProgress] = useState<{ completed: number; total: number } | null>(null);
   const [summary, setSummary] = useState<string[]>([]);
+  const [diffUrl, setDiffUrl] = useState<string | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const runIdRef = useRef(0);
 
-  const loadRows = useCallback(async () => {
-    if (!links.length) {
-      setRows([]);
+  const pdfSignature = JSON.stringify([
+    data.settings.pdfSubjectIndex?.dataPdf ?? null,
+    data.settings.pdfSubjectIndex?.caricatoIl ?? null,
+    data.settings.pdfSubjectIndex?.link ?? [],
+  ]);
+  const pdfSignatureRef = useRef(pdfSignature);
+  const requestCount = useMemo(() => collectRequests(data).length, [data]);
+
+  const loadRows = useCallback(async (force = false, onlyUrl?: string) => {
+    const requests = collectRequests(dataRef.current);
+    const requested = onlyUrl ? requests.filter((request) => request.url === onlyUrl) : requests;
+    if (!requested.length) {
+      if (!onlyUrl) setRemoteRows([]);
+      setLoading(false);
+      setProgress(null);
       return;
     }
-    if (Platform.OS === 'web') {
-      setRows(
-        links.map(({ url }) => {
-          const target = findSubject(data.subjects, url);
-          return {
-            url,
-            title: target?.title ?? 'Materia non ancora importata',
-            status: 'external' as const,
-            target,
-          };
-        }),
-      );
-      return;
-    }
 
+    const runId = ++runIdRef.current;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setSummary([]);
-    setRows(links.map(({ url }) => ({ url, title: 'Lettura del link…', status: 'loading' })));
-    const loaded: PdfSubjectRow[] = [];
-    for (const { url } of links) {
-      try {
-        const target = findSubject(data.subjects, url);
-        const version = await getArtifactVersion(url, target?.artifactFrameUuid, 25_000);
-        const html = await downloadArtifact(version.uuid, version.ver, url, 25_000);
-        const parsed = parseSubjectText(html, target?.title ?? url.split('/').pop() ?? 'materia', 'auto');
-        parsed.sourceUrl = normalizeArtifactUrl(url) ?? url;
-        const matched = findSubject(data.subjects, url, parsed);
-        const plan = planImport(matched, parsed);
-        const hasChanges = plan.added.length > 0 || plan.modified.length > 0 || plan.lessonCompleted > 0;
-        loaded.push({
-          url,
-          title: parsed.title,
-          status: !matched ? 'new' : hasChanges ? 'updated' : 'current',
-          target: matched,
-          parsed,
-          plan,
-          frameUuid: version.uuid,
-          remoteVer: version.ver,
-          remoteUpdated: extractArtifactUpdatedAt(html),
-        });
-      } catch (error) {
-        loaded.push({
-          url,
-          title: findSubject(data.subjects, url)?.title ?? 'Materia non identificata',
-          status: 'error',
-          error: error instanceof Error ? error.message : String(error),
-        });
+    setProgress({ completed: 0, total: requested.length });
+    if (force) clearRemoteCacheForUrls(requested.map((request) => request.url));
+
+    if (Platform.OS === 'web') {
+      const externalRows = requested.map((request) => ({ url: request.url, external: true }));
+      if (onlyUrl) {
+        setRemoteRows((current) => replaceRow(current, onlyUrl, externalRows[0]));
+      } else {
+        setRemoteRows(externalRows);
       }
-      setRows([...loaded, ...links.slice(loaded.length).map(({ url: pendingUrl }) => ({
-        url: pendingUrl,
-        title: 'In attesa…',
-        status: 'loading' as const,
-      }))]);
+      setLoading(false);
+      setProgress(null);
+      return;
     }
-    setRows(loaded);
+
+    if (onlyUrl) {
+      setRemoteRows((current) => replaceRow(current, onlyUrl, { url: onlyUrl, loading: true }));
+    } else {
+      setRemoteRows(requested.map((request) => ({ url: request.url, loading: true })));
+    }
+
+    const results = await fetchRemoteBatch(requested, {
+      signal: controller.signal,
+      onProgress: (completed, total) => {
+        if (runIdRef.current === runId) setProgress({ completed, total });
+      },
+    });
+    if (controller.signal.aborted || runIdRef.current !== runId) return;
+    if (onlyUrl) {
+      const refreshed = results[0] ?? { url: onlyUrl, error: 'Non è stato possibile controllare il link.' };
+      setRemoteRows((current) => replaceRow(current, onlyUrl, refreshed));
+    } else {
+      setRemoteRows(results);
+    }
     setLoading(false);
-  }, [links, data.subjects]);
+    setProgress(null);
+    setSelected(new Set());
+    setAccepted(new Set());
+  }, []);
 
   useEffect(() => {
     void loadRows();
+    return () => {
+      runIdRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
   }, [loadRows]);
+
+  useEffect(() => {
+    if (pdfSignatureRef.current === pdfSignature) return;
+    pdfSignatureRef.current = pdfSignature;
+    void loadRows();
+  }, [pdfSignature, loadRows]);
+
+  const rows = useMemo<PdfSubjectRow[]>(
+    () =>
+      remoteRows.map((remote) => {
+        const evaluation = evaluate(remote, data.subjects, data.settings.ignoredModifications ?? {});
+        const target = evaluation.target ?? matchSubject(data.subjects, remote.url, remote.parsed);
+        const status: RowStatus = remote.loading
+          ? 'loading'
+          : remote.external
+            ? 'external'
+            : evaluation.status;
+        return {
+          url: remote.url,
+          title: remote.parsed?.title ?? target?.title ?? (remote.external ? 'Materia non ancora importata' : 'Materia non identificata'),
+          status,
+          remote,
+          target,
+          evaluation,
+        };
+      }),
+    [remoteRows, data.subjects, data.settings.ignoredModifications],
+  );
 
   const selectableNew = useMemo(() => rows.filter((row) => row.status === 'new'), [rows]);
   const selectableUpdated = useMemo(() => rows.filter((row) => row.status === 'updated'), [rows]);
   const selectedRows = useMemo(
-    () => rows.filter((row) => selected.has(row.url) && row.parsed && row.plan),
+    () => rows.filter((row) => selected.has(row.url) && row.remote.parsed && row.evaluation.plan),
     [rows, selected],
   );
-  const hasSelectedChanges = selectedRows.some((row) => row.plan?.modified.length);
+  const diffRow = rows.find((row) => row.url === diffUrl);
+  const diffPairs = diffRow?.evaluation.plan?.modified ?? [];
 
   const toggleSelected = (url: string) => {
+    const wasSelected = selected.has(url);
     setSelected((current) => {
       const next = new Set(current);
-      if (next.has(url)) next.delete(url);
+      if (wasSelected) next.delete(url);
       else next.add(url);
       return next;
     });
+    if (wasSelected) {
+      setAccepted((current) => {
+        const next = new Set(current);
+        next.delete(url);
+        return next;
+      });
+    }
   };
 
   const selectGroup = (items: PdfSubjectRow[]) => {
@@ -156,31 +242,71 @@ export default function PdfSubjects() {
     });
   };
 
+  const acceptModifications = (row: PdfSubjectRow) => {
+    setAccepted((current) => new Set(current).add(row.url));
+    setSelected((current) => new Set(current).add(row.url));
+  };
+
+  const ignoreModifications = (row: PdfSubjectRow) => {
+    if (!row.target || !row.evaluation.plan) return;
+    const current = data.settings.ignoredModifications ?? {};
+    const keys = row.evaluation.plan.modified.map(({ next }) => contentKey(next));
+    updateSettings({
+      ignoredModifications: {
+        ...current,
+        [row.target.id]: [...new Set([...(current[row.target.id] ?? []), ...keys])],
+      },
+    });
+    setSelected((items) => {
+      const next = new Set(items);
+      next.delete(row.url);
+      return next;
+    });
+    setAccepted((items) => {
+      const next = new Set(items);
+      next.delete(row.url);
+      return next;
+    });
+    void checkSubjectUpdates(true, true);
+  };
+
+  const restoreIgnored = (subjectId: string) => {
+    const next = { ...(data.settings.ignoredModifications ?? {}) };
+    delete next[subjectId];
+    updateSettings({ ignoredModifications: next });
+    void checkSubjectUpdates(true, true);
+  };
+
   const importSelected = () => {
     const results: string[] = [];
+    setSummary([]);
     for (const row of selectedRows) {
-      if (!row.parsed || !row.plan) continue;
+      const parsed = row.remote.parsed;
+      const plan = row.evaluation.plan;
+      if (!parsed || !plan) continue;
+      const acceptedForRow = accepted.has(row.url);
       const id = applyImportPlan({
         target: row.target,
-        parsed: row.parsed,
-        plan: row.plan,
-        approveModified,
+        parsed,
+        plan,
+        approveModified: acceptedForRow,
         sourceUrl: normalizeArtifactUrl(row.url) ?? row.url,
       });
       updateSubjectArtifact(id, {
-        artifactFrameUuid: row.frameUuid,
-        artifactRemoteVer: row.remoteVer,
-        artifactRemoteUpdated: row.remoteUpdated,
+        artifactFrameUuid: row.remote.uuid,
+        artifactRemoteVer: row.remote.ver,
+        artifactRemoteUpdated: row.remote.updatedAt,
         artifactLastCheck: Date.now(),
       });
       results.push(
-        `${row.title}: ${row.plan.added.length} nuove, ${approveModified ? row.plan.modified.length : 0} sostituite, ${approveModified ? 0 : row.plan.modified.length} lasciate invariate senza consenso, ${row.plan.lessonCompleted} lezioni completate`,
+        `${row.title}: ${plan.added.length} nuove, ${acceptedForRow ? plan.modified.length : 0} modifiche applicate, ${acceptedForRow ? 0 : plan.modified.length} ancora da decidere, ${plan.lessonCompleted} lezioni completate.`,
       );
     }
     if (results.length) {
       setSummary(results);
       setSelected(new Set());
-      void checkSubjectUpdates(true);
+      setAccepted(new Set());
+      void checkSubjectUpdates(true, true);
     }
   };
 
@@ -192,167 +318,262 @@ export default function PdfSubjects() {
     }
   };
 
+  const pdfDate = data.settings.pdfSubjectIndex?.dataPdf;
+
   return (
-    <Screen title="Materie dal PDF" onBack={() => router.back()}>
-      <Card tone="ink">
-        <H2 color={colors.secondaryForeground}>Elenco dei quiz</H2>
-        <P color={colors.inkSoft} style={{ fontSize: 14 }}>
-          I link vengono controllati uno alla volta. Le nuove domande o le modifiche entrano nell’app solo dopo una tua
-          conferma.
-        </P>
-        {data.settings.pdfSubjectIndex?.dataPdf ? (
-          <P color={colors.inkSoft} style={{ fontSize: 13 }}>
-            Elenco del {String(data.settings.pdfSubjectIndex.dataPdf).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')} · {links.length} link
+    <>
+      <Screen title="Materie dal PDF" onBack={() => router.back()}>
+        <Card tone="ink">
+          <H2 color={colors.secondaryForeground}>Elenco dei quiz</H2>
+          <P color={colors.inkSoft} style={{ fontSize: 14 }}>
+            I link vengono controllati insieme, con un massimo di tre alla volta. Le domande nuove vengono aggiunte
+            quando importi; le modifiche sostituiscono quelle presenti solo nelle materie che hai accettato.
           </P>
-        ) : null}
-      </Card>
-      {Platform.OS === 'web' ? (
-        <Notice>
-          Nel browser puoi aprire il quiz originale o importare un file JSON/HTML dalla schermata Materie. Il controllo
-          automatico dei link è disponibile su Android.
-        </Notice>
-      ) : (
-        <>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Btn
-              title="Seleziona tutte le nuove"
-              small
-              variant="ghost"
-              disabled={loading || selectableNew.length === 0}
-              onPress={() => selectGroup(selectableNew)}
-            />
-            <Btn
-              title="Seleziona tutti gli aggiornamenti"
-              small
-              variant="ghost"
-              disabled={loading || selectableUpdated.length === 0}
-              onPress={() => selectGroup(selectableUpdated)}
-            />
-            <Btn
-              title="Controlla elenco"
-              small
-              variant="ghost"
-              icon="refresh-cw"
-              loading={loading}
-              disabled={loading || links.length === 0}
-              onPress={() => void loadRows()}
-            />
-          </View>
-          {hasSelectedChanges ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                paddingHorizontal: 4,
-              }}
-            >
-              <P style={{ flex: 1, fontSize: 14 }}>
-                Autorizzo la sostituzione delle domande modificate selezionate
-              </P>
-              <Switch
-                value={approveModified}
-                onValueChange={setApproveModified}
-                trackColor={{ false: colors.input, true: colors.accent }}
-                thumbColor={approveModified ? colors.primary : colors.card}
+          {pdfDate ? (
+            <P color={colors.inkSoft} style={{ fontSize: 13 }}>
+              Elenco del {String(pdfDate).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')} · {requestCount} link
+            </P>
+          ) : null}
+        </Card>
+        {Platform.OS === 'web' ? (
+          <Notice>
+            Nel browser puoi aprire il quiz originale o importare un file JSON/HTML dalla schermata Materie. Il controllo
+            automatico dei link è disponibile su Android.
+          </Notice>
+        ) : (
+          <>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Btn
+                title="Seleziona tutte le nuove"
+                small
+                variant="ghost"
+                disabled={loading || selectableNew.length === 0}
+                onPress={() => selectGroup(selectableNew)}
+              />
+              <Btn
+                title="Seleziona tutti gli aggiornamenti"
+                small
+                variant="ghost"
+                disabled={loading || selectableUpdated.length === 0}
+                onPress={() => selectGroup(selectableUpdated)}
+              />
+              <Btn
+                title="Controlla elenco"
+                small
+                variant="ghost"
+                icon="refresh-cw"
+                loading={loading}
+                disabled={loading || requestCount === 0}
+                onPress={() => void loadRows(true)}
               />
             </View>
-          ) : null}
-          <Btn
-            title={`Importa/Aggiorna selezionate (${selectedRows.length})`}
-            icon="check"
-            disabled={loading || selectedRows.length === 0}
-            onPress={importSelected}
-          />
-        </>
-      )}
-      {summary.length ? (
-        <Card>
-          <H2>Riepilogo</H2>
-          {summary.map((line, index) => (
-            <P key={`${index}-${line}`} style={{ fontSize: 13.5, lineHeight: 19 }}>
-              {line}
-            </P>
-          ))}
-        </Card>
-      ) : null}
-      {!links.length ? (
-        <Notice>Non hai ancora caricato un elenco PDF. Puoi farlo dalla schermata Materie.</Notice>
-      ) : null}
-      {rows.map((row, index) => (
-        <Card key={row.url} tone={row.status === 'updated' ? 'accent' : 'plain'}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-            {row.status === 'loading' ? (
-              <ActivityIndicator color={colors.accent} />
-            ) : row.status === 'new' || row.status === 'updated' ? (
-              <Pressable
-                onPress={() => toggleSelected(row.url)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected.has(row.url) }}
-                accessibilityLabel={`Seleziona ${row.title}`}
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: selected.has(row.url) ? colors.accent : colors.card,
-                  borderWidth: 1,
-                  borderColor: colors.input,
-                }}
-              >
-                <Feather name={selected.has(row.url) ? 'check-square' : 'square'} size={18} color={selected.has(row.url) ? colors.primary : colors.mutedForeground} />
-              </Pressable>
+            {loading && progress ? (
+              <P color={colors.mutedForeground} style={{ fontSize: 13, textAlign: 'center' }}>
+                Controllo {progress.completed} di {progress.total}…
+              </P>
             ) : null}
-            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-              <H2>{index + 1}. {row.title}</H2>
-              <Label>
-                {row.status === 'loading' ? 'Controllo…' : row.status === 'new' ? 'Nuova materia' : row.status === 'updated' ? 'Aggiornamento disponibile' : row.status === 'current' ? 'Nessuna differenza' : row.status === 'error' ? 'Controllo non riuscito' : row.target ? 'Già presente' : 'Apri o importa il file'}
-              </Label>
-              {row.plan ? (
-                <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
-                  {row.plan.added.length} nuove · {row.plan.modified.length} modificate
-                  {row.plan.missing > 0 ? ` · ${row.plan.missing} assenti online, restano nell’app` : ''}
-                </P>
-              ) : null}
-              {row.plan && row.plan.lessonCompleted > 0 ? (
-                <P color={colors.success} style={{ fontSize: 13 }}>
-                  Lezioni completate: {row.plan.lessonCompleted} domande
-                </P>
-              ) : null}
-              {row.parsed ? (
-                <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
-                  {row.parsed.questions.filter((question) => !(question.lz > 0) && !question.lessonIds?.length).length} domande senza lezione, non selezionabili per capitolo.
-                </P>
-              ) : null}
-              {row.plan?.modified.length ? (
-                <View style={{ backgroundColor: colors.card, borderRadius: radius.base, padding: 10, gap: 4 }}>
-                  <Text style={{ fontFamily: fonts.bodyBold, fontSize: 12, color: colors.destructive }}>ATTUALE</Text>
-                  <P style={{ fontSize: 13 }} numberOfLines={2}>{row.plan.modified[0].old.q}</P>
-                  <Text style={{ fontFamily: fonts.bodyBold, fontSize: 12, color: colors.success }}>NUOVA</Text>
-                  <P style={{ fontSize: 13 }} numberOfLines={2}>{row.plan.modified[0].next.q}</P>
-                  {row.plan.modified.length > 1 ? (
-                    <P color={colors.mutedForeground} style={{ fontSize: 12 }}>
-                      Altre {row.plan.modified.length - 1} modifiche
+            <Btn
+              title={`Importa/Aggiorna selezionate (${selectedRows.length})`}
+              icon="check"
+              disabled={loading || selectedRows.length === 0}
+              onPress={importSelected}
+            />
+          </>
+        )}
+        {summary.length ? (
+          <Card>
+            <H2>Riepilogo</H2>
+            {summary.map((line, index) => (
+              <P key={`${index}-${line}`} style={{ fontSize: 13.5, lineHeight: 19 }}>
+                {line}
+              </P>
+            ))}
+          </Card>
+        ) : null}
+        {!requestCount ? (
+          <Notice>Non hai ancora caricato un elenco PDF. Puoi farlo dalla schermata Materie.</Notice>
+        ) : null}
+        {rows.map((row, index) => {
+          const plan = row.evaluation.plan;
+          const modifications = row.evaluation.modified;
+          const hasOnlyModifications =
+            modifications > 0 && row.evaluation.added === 0 && row.evaluation.lessonCompleted === 0;
+          const isAccepted = accepted.has(row.url);
+          return (
+            <Card key={row.url} tone={row.status === 'updated' ? 'accent' : 'plain'}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                {row.status === 'loading' ? (
+                  <ActivityIndicator color={colors.accent} />
+                ) : row.status === 'new' || row.status === 'updated' ? (
+                  <Pressable
+                    onPress={() => toggleSelected(row.url)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected.has(row.url) }}
+                    accessibilityLabel={`Seleziona ${row.title}`}
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: selected.has(row.url) ? colors.accent : colors.card,
+                      borderWidth: 1,
+                      borderColor: colors.input,
+                    }}
+                  >
+                    <Feather
+                      name={selected.has(row.url) ? 'check-square' : 'square'}
+                      size={18}
+                      color={selected.has(row.url) ? colors.primary : colors.mutedForeground}
+                    />
+                  </Pressable>
+                ) : null}
+                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                  <H2>{index + 1}. {row.title}</H2>
+                  <Label>
+                    {row.status === 'loading'
+                      ? 'In attesa del controllo…'
+                      : row.status === 'new'
+                        ? 'Nuova materia'
+                        : row.status === 'updated'
+                          ? 'Aggiornamento disponibile'
+                          : row.status === 'current'
+                            ? 'Nessuna differenza'
+                            : row.status === 'error'
+                              ? 'Controllo non riuscito'
+                              : row.target
+                                ? 'Già presente'
+                                : 'Apri o importa il file'}
+                  </Label>
+                  {plan ? (
+                    <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+                      {row.evaluation.added} nuove · {modifications} modifiche da decidere
+                      {row.evaluation.missing > 0 ? ` · ${row.evaluation.missing} assenti online, restano nell’app` : ''}
                     </P>
                   ) : null}
+                  {row.evaluation.lessonCompleted > 0 ? (
+                    <P color={colors.success} style={{ fontSize: 13 }}>
+                      Lezioni completate: {row.evaluation.lessonCompleted} domande
+                    </P>
+                  ) : null}
+                  {row.remote.parsed ? (
+                    <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+                      {row.remote.parsed.questions.filter((question) => !(question.lz > 0) && !question.lessonIds?.length).length}{' '}
+                      domande senza lezione, non selezionabili per capitolo.
+                    </P>
+                  ) : null}
+                  {hasOnlyModifications ? (
+                    <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+                      Solo modifiche ({modifications}): controlla e decidi.
+                    </P>
+                  ) : null}
+                  {modifications > 0 && row.target ? (
+                    <View style={{ gap: 7 }}>
+                      <Btn
+                        title={`Mostra le ${modifications} modifiche`}
+                        small
+                        variant="ghost"
+                        icon="eye"
+                        onPress={() => setDiffUrl(row.url)}
+                      />
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                        <Btn
+                          title={isAccepted ? 'Modifiche accettate' : 'Accetta modifiche'}
+                          small
+                          icon={isAccepted ? 'check' : 'check-circle'}
+                          onPress={() => acceptModifications(row)}
+                        />
+                        <Btn
+                          title="Ignora modifiche"
+                          small
+                          variant="ghost"
+                          onPress={() => ignoreModifications(row)}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                  {row.evaluation.ignoredModified > 0 && row.target ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <P color={colors.mutedForeground} style={{ fontSize: 12.5 }}>
+                        {row.evaluation.ignoredModified} modifiche ignorate
+                      </P>
+                      <Btn
+                        title="Ripristina"
+                        small
+                        variant="ghost"
+                        onPress={() => restoreIgnored(row.target!.id)}
+                      />
+                    </View>
+                  ) : null}
+                  {row.remote.error ? (
+                    <Notice tone="danger">
+                      {row.remote.error}
+                      {'\n'}
+                      <Text
+                        onPress={() => void loadRows(true, row.url)}
+                        style={{ color: colors.destructive, fontFamily: fonts.bodyBold }}
+                      >
+                        Riprova questo link
+                      </Text>
+                    </Notice>
+                  ) : null}
+                  <Text numberOfLines={2} style={{ fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedForeground }}>
+                    {row.url}
+                  </Text>
+                  <Btn title="Apri il quiz" small variant="ghost" icon="external-link" onPress={() => void openQuiz(row.url)} />
                 </View>
-              ) : null}
-              {row.error ? <Notice tone="danger">{row.error}</Notice> : null}
-              <Text numberOfLines={2} style={{ fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedForeground }}>
-                {row.url}
-              </Text>
-              <Btn title="Apri il quiz" small variant="ghost" icon="external-link" onPress={() => void openQuiz(row.url)} />
-            </View>
+              </View>
+            </Card>
+          );
+        })}
+        <Btn title="Torna alle materie" variant="ghost" onPress={() => router.push('/subjects')} />
+      </Screen>
+      <Modal transparent visible={!!diffUrl} animationType="fade" onRequestClose={() => setDiffUrl(null)}>
+        <View
+          style={{
+            flex: 1,
+            justifyContent: 'center',
+            padding: 18,
+            backgroundColor: 'rgba(18, 20, 31, 0.58)',
+          }}
+        >
+          <View
+            style={{
+              maxHeight: '92%',
+              backgroundColor: colors.card,
+              borderRadius: radius.base,
+              padding: 18,
+              gap: 12,
+            }}
+          >
+            <H2>Confronto delle modifiche</H2>
+            <P color={colors.mutedForeground} style={{ fontSize: 13 }}>
+              Il segno verde indica la risposta corretta. Le domande non vengono sostituite finché non le accetti.
+            </P>
+            <ScrollView contentContainerStyle={{ gap: 14 }}>
+              {diffPairs.map(({ old, next }) => (
+                <View
+                  key={`${old.id}-${contentKey(next)}`}
+                  style={{ backgroundColor: colors.background, borderRadius: radius.base, padding: 12, gap: 11 }}
+                >
+                  <QuestionVersion label="ATTUALE" color={colors.destructive} question={old} />
+                  <View style={{ height: 1, backgroundColor: colors.input }} />
+                  <QuestionVersion label="NUOVA" color={colors.success} question={next} />
+                </View>
+              ))}
+            </ScrollView>
+            <Btn title="Chiudi" variant="ghost" onPress={() => setDiffUrl(null)} />
           </View>
-        </Card>
-      ))}
-      {loading ? (
-        <P color={colors.mutedForeground} style={{ fontSize: 13, textAlign: 'center' }}>
-          Attendere: il controllo procede in ordine, con un massimo di 25 secondi per ogni richiesta.
-        </P>
-      ) : null}
-      <Btn title="Torna alle materie" variant="ghost" onPress={() => router.push('/subjects')} />
-    </Screen>
+        </View>
+      </Modal>
+    </>
   );
+}
+
+function replaceRow(rows: RemoteRow[], url: string, row: RemoteRow): RemoteRow[] {
+  const index = rows.findIndex((item) => item.url === url);
+  if (index < 0) return [...rows, row];
+  const next = [...rows];
+  next[index] = row;
+  return next;
 }

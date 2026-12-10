@@ -14,7 +14,7 @@ export interface ImportPlan {
   missing: number;
 }
 
-function contentKey(q: Question): string {
+export function contentKey(q: Question): string {
   const opts = q.opts.map(normText).sort().join('|');
   return `${normText(q.q)}#${opts}#${normText(q.opts[q.ci] ?? '')}`;
 }
@@ -41,6 +41,8 @@ export function planImport(existing: Subject | undefined, parsed: ParsedSubject)
   const byKey = new Map<string, Question>();
   const bySourceId = new Map<string, Question>();
   const byText = new Map<string, Question>();
+  const sourceIdCount = existing.questions.filter((question) => !!question.sourceId).length;
+  const usesSourceIds = existing.questions.length > 0 && sourceIdCount * 2 >= existing.questions.length;
   existing.questions.forEach((q) => {
     byKey.set(contentKey(q), q);
     if (q.sourceId) bySourceId.set(q.sourceId, q);
@@ -53,19 +55,35 @@ export function planImport(existing: Subject | undefined, parsed: ParsedSubject)
     if (same) {
       plan.identical.push(nq);
       claimed.add(same.id);
-      const incomingLessons = nq.lessonIds?.length ? nq.lessonIds : nq.lz > 0 ? [nq.lz] : [];
+      const incomingLessons = [...new Set(nq.lessonIds?.length ? nq.lessonIds : nq.lz > 0 ? [nq.lz] : [])]
+        .filter((lesson) => lesson > 0)
+        .sort((a, b) => a - b);
+      const installedLessons = [...new Set(same.lessonIds?.length ? same.lessonIds : same.lz > 0 ? [same.lz] : [])]
+        .filter((lesson) => lesson > 0)
+        .sort((a, b) => a - b);
+      // Conta solo le lezioni in arrivo che mancano davvero: applyImport le unisce a quelle esistenti,
+      // quindi al controllo successivo la domanda risulta già completa e l'avviso non si ripete.
+      const lessonChanged =
+        incomingLessons.length > 0 && incomingLessons.some((lesson) => !installedLessons.includes(lesson));
+      const titleCompleted = !!nq.tit.trim() && !same.tit.trim();
       if (
-        incomingLessons.length &&
-        (!same.lessonIds?.length || same.lz <= 0 || !same.tit)
+        lessonChanged ||
+        titleCompleted
       ) {
         lessonCompletedIds.add(same.id);
       }
       return;
     }
-    let cand: Question | undefined = nq.sourceId ? bySourceId.get(nq.sourceId) : undefined;
-    if (cand && similarity(cand.q, nq.q) < 0.3 && normText(cand.q) !== normText(nq.q)) cand = undefined;
-    if (!cand) cand = byText.get(normText(nq.q));
-    if (!cand) {
+    let cand: Question | undefined;
+    if (usesSourceIds) {
+      const bySource = nq.sourceId ? bySourceId.get(nq.sourceId) : undefined;
+      cand = bySource && !claimed.has(bySource.id) ? bySource : byText.get(normText(nq.q));
+    } else {
+      cand = nq.sourceId ? bySourceId.get(nq.sourceId) : undefined;
+      if (cand && similarity(cand.q, nq.q) < 0.3 && normText(cand.q) !== normText(nq.q)) cand = undefined;
+      if (!cand) cand = byText.get(normText(nq.q));
+    }
+    if (!cand && !usesSourceIds) {
       let best = 0;
       for (const q of existing.questions) {
         if (claimed.has(q.id)) continue;

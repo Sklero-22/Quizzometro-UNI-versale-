@@ -24,15 +24,17 @@ import {
 } from '../domain/quiz/engine';
 import { MASTERY_LOG_LIMIT, rebuildMissingAnswerLogs } from '../domain/quiz/mastery';
 import { normalizeQuizSettings, saveQuizPreferenceForSubject } from '../domain/quiz/preferences';
-import { applyImport, planImport, type ImportPlan } from '../domain/import/merge';
+import { applyImport, type ImportPlan } from '../domain/import/merge';
 import type { ParsedSubject } from '../domain/import/parse';
-import { parseSubjectText } from '../domain/import/parse';
+import { normalizeArtifactUrl } from '../domain/import/claudeArtifacts';
 import {
-  downloadArtifact,
-  extractArtifactUpdatedAt,
-  getArtifactVersion,
-  normalizeArtifactUrl,
-} from '../domain/import/claudeArtifacts';
+  applyRemoteMetadata,
+  createCoalescedSubjectCheckQueue,
+  evaluate,
+  fetchRemoteBatch,
+  type RemoteRequest,
+  type SubjectCheckOptions,
+} from '../domain/import/subjectUpdates';
 import { fetchLatestRelease, isNewer } from './releases';
 import { restoreAppData, type RestoreMode } from './restore';
 import seed from './seedData';
@@ -102,7 +104,12 @@ function migrate(meta: Meta): Meta {
       autoSubjectUpdates: settings.autoSubjectUpdates ?? true,
       subjectUpdateLastCheck: settings.subjectUpdateLastCheck ?? null,
       subjectUpdateDismissedKey: settings.subjectUpdateDismissedKey ?? null,
-        pendingSubjectUpdates: settings.pendingSubjectUpdates ?? [],
+      pendingSubjectUpdates: settings.pendingSubjectUpdates ?? [],
+      ignoredModifications: settings.ignoredModifications ?? {},
+      pdfNewSubjectUrls: settings.pdfNewSubjectUrls ?? [],
+      ...(Array.isArray(meta.settings?.pdfNewSubjectUrls)
+        ? {}
+        : { subjectUpdateLastCheck: null }),
     },
   };
 }
@@ -191,7 +198,7 @@ interface Store {
   subjectUpdateOffers: SubjectUpdateOffer[];
   newPdfSubjectCount: number;
   checkingSubjectUpdates: boolean;
-  checkSubjectUpdates: (manual: boolean) => Promise<void>;
+  checkSubjectUpdates: (manual: boolean, cacheOnly?: boolean) => Promise<void>;
   updateSubjectArtifact: (
     id: string,
     metadata: Pick<Subject, 'artifactFrameUuid' | 'artifactRemoteVer' | 'artifactRemoteUpdated' | 'artifactLastCheck'>,
@@ -216,14 +223,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData>(() => ({ ...initialData(), subjects: [], activeSubjectId: null }));
   const [checkingUpdates, setChecking] = useState(false);
   const [subjectUpdateOffers, setSubjectUpdateOffers] = useState<SubjectUpdateOffer[]>(data.settings.pendingSubjectUpdates);
-  const [newPdfSubjectCount, setNewPdfSubjectCount] = useState(0);
   const [checkingSubjectUpdates, setCheckingSubjectUpdates] = useState(false);
   const dataRef = useRef<AppData>(data);
   const persisted = useRef<Persisted>({ metaSig: null, subjects: new Map(), sessions: new Map() });
   const writeChain = useRef<Promise<void>>(Promise.resolve());
   const readyRef = useRef(false);
   const updateCheckInFlight = useRef<Promise<void> | null>(null);
-  const subjectUpdateCheckInFlight = useRef<Promise<void> | null>(null);
   const pdfListSignature = useRef<string | null>(null);
 
   const update = useCallback((fn: (d: AppData) => AppData) => {
@@ -393,102 +398,112 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [status, checkUpdates]);
 
-  const checkSubjectUpdates = useCallback(
-    (manual: boolean) => {
-      if (Platform.OS !== 'android') return Promise.resolve();
-      if (subjectUpdateCheckInFlight.current) return subjectUpdateCheckInFlight.current;
-      const current = dataRef.current;
-      if (!manual && !current.settings.autoSubjectUpdates) return Promise.resolve();
-      const lastCheck = current.settings.subjectUpdateLastCheck;
-      if (!manual && lastCheck !== null && Date.now() - lastCheck < SUBJECT_CHECK_INTERVAL) {
-        return Promise.resolve();
-      }
+  const runSubjectCheck = useCallback(
+    async ({ manual, cacheOnly }: SubjectCheckOptions) => {
+      if (Platform.OS !== 'android') return;
+      const initial = dataRef.current;
+      if (!manual && !initial.settings.autoSubjectUpdates) return;
+      const lastCheck = initial.settings.subjectUpdateLastCheck;
+      if (!manual && lastCheck !== null && Date.now() - lastCheck < SUBJECT_CHECK_INTERVAL) return;
 
-      const request = (async () => {
-        setCheckingSubjectUpdates(true);
-        const checkedAt = Date.now();
-        const metadataById = new Map<string, Partial<Subject>>();
-        const offersById = new Map(
-          (current.settings.pendingSubjectUpdates ?? []).map((offer) => [offer.subjectId, offer]),
-        );
-        try {
-          for (const subject of current.subjects) {
-            const sourceUrl = normalizeArtifactUrl(subject.sourceUrl);
-            if (!sourceUrl) continue;
-            try {
-              const version = await getArtifactVersion(sourceUrl, subject.artifactFrameUuid, 25_000);
-              if (version.ver === subject.artifactRemoteVer) {
-                metadataById.set(subject.id, {
-                  artifactFrameUuid: version.uuid,
-                  artifactRemoteVer: version.ver,
-                  artifactLastCheck: checkedAt,
-                });
-                continue;
-              }
-              const html = await downloadArtifact(version.uuid, version.ver, sourceUrl, 25_000);
-              const parsed = parseSubjectText(html, subject.title, 'auto');
-              parsed.sourceUrl = sourceUrl;
-              const plan = planImport(subject, parsed);
-              const remoteUpdated = extractArtifactUpdatedAt(html);
-              metadataById.set(subject.id, {
-                artifactFrameUuid: version.uuid,
-                artifactRemoteVer: version.ver,
-                artifactRemoteUpdated: remoteUpdated,
-                artifactLastCheck: checkedAt,
-              });
-              if (plan.added.length || plan.modified.length || plan.lessonCompleted) {
-                offersById.set(subject.id, {
-                  subjectId: subject.id,
-                  title: parsed.title || subject.title,
-                  sourceUrl,
-                  remoteVer: version.ver,
-                  added: plan.added.length,
-                  modified: plan.modified.length,
-                  lessonCompleted: plan.lessonCompleted,
-                });
-              } else {
-                offersById.delete(subject.id);
-              }
-            } catch {
-              // I controlli automatici non interrompono l’avvio e non mostrano errori di rete.
-            }
-          }
-
-          const sourceUrls = new Set(
-            current.subjects
-              .map((subject) => normalizeArtifactUrl(subject.sourceUrl))
-              .filter((value): value is string => !!value),
-          );
-          const pdfLinks = current.settings.pdfSubjectIndex?.link ?? [];
-          const uninstalled = new Set(
-            pdfLinks
-              .map(({ url }) => normalizeArtifactUrl(url))
-              .filter((value): value is string => !!value && !sourceUrls.has(value)),
-          );
-          const offers = [...offersById.values()];
-          setSubjectUpdateOffers(offers);
-          setNewPdfSubjectCount(uninstalled.size);
-          update((d) => ({
-            ...d,
-            subjects: d.subjects.map((subject) => {
-              const patch = metadataById.get(subject.id);
-              return patch ? { ...subject, ...patch } : subject;
-            }),
-            settings: {
-              ...d.settings,
-              subjectUpdateLastCheck: checkedAt,
-              pendingSubjectUpdates: offers,
-            },
-          }));
-        } finally {
-          setCheckingSubjectUpdates(false);
-          subjectUpdateCheckInFlight.current = null;
+      setCheckingSubjectUpdates(true);
+      const checkedAt = cacheOnly ? null : Date.now();
+      try {
+        const requestsByUrl = new Map<string, RemoteRequest>();
+        for (const subject of initial.subjects) {
+          const url = normalizeArtifactUrl(subject.sourceUrl);
+          if (!url) continue;
+          const existing = requestsByUrl.get(url);
+          requestsByUrl.set(url, {
+            url,
+            knownUuid: subject.artifactFrameUuid ?? existing?.knownUuid,
+            knownVer: subject.artifactRemoteVer ?? existing?.knownVer,
+          });
         }
-      })();
-      subjectUpdateCheckInFlight.current = request;
-      return request;
+        const pdfUrls = new Set(
+          (initial.settings.pdfSubjectIndex?.link ?? [])
+            .map(({ url }) => normalizeArtifactUrl(url))
+            .filter((url): url is string => !!url),
+        );
+        for (const url of pdfUrls) {
+          if (!requestsByUrl.has(url)) requestsByUrl.set(url, { url });
+        }
+
+        const remotes = await fetchRemoteBatch([...requestsByUrl.values()], { cacheOnly });
+        const latest = dataRef.current;
+        const subjectIds = new Set(latest.subjects.map((subject) => subject.id));
+        const offersById = new Map(
+          (latest.settings.pendingSubjectUpdates ?? [])
+            .filter((offer) => subjectIds.has(offer.subjectId))
+            .map((offer) => [offer.subjectId, offer]),
+        );
+        const metadataById = new Map<string, Subject>();
+        const newPdfUrls = new Set(
+          (latest.settings.pdfNewSubjectUrls ?? []).filter((url) => pdfUrls.has(url)),
+        );
+        for (const remote of remotes) {
+          if (remote.error) continue;
+          const result = evaluate(remote, latest.subjects, latest.settings.ignoredModifications ?? {});
+          const remoteUrl = normalizeArtifactUrl(remote.url) ?? remote.url;
+          if (remote.parsed && pdfUrls.has(remoteUrl)) {
+            if (result.status === 'new') newPdfUrls.add(remoteUrl);
+            else newPdfUrls.delete(remoteUrl);
+          }
+          if (!remote.parsed) {
+            if (remote.versionUnchanged && result.target && checkedAt !== null) {
+              metadataById.set(result.target.id, applyRemoteMetadata(result.target, remote, checkedAt));
+            }
+            continue;
+          }
+          if (result.target && checkedAt !== null) {
+            metadataById.set(result.target.id, applyRemoteMetadata(result.target, remote, checkedAt));
+          }
+          if (!result.target) continue;
+          if (result.status === 'updated') {
+            offersById.set(result.target.id, {
+              subjectId: result.target.id,
+              title: remote.parsed.title || result.target.title,
+              sourceUrl: remote.url,
+              remoteVer: remote.ver ?? result.target.artifactRemoteVer ?? '',
+              added: result.added,
+              modified: result.modified,
+              lessonCompleted: result.lessonCompleted,
+            });
+          } else if (result.status === 'current') {
+            offersById.delete(result.target.id);
+          }
+        }
+
+        const offers = [...offersById.values()];
+        const savedNewPdfUrls = [...newPdfUrls];
+        setSubjectUpdateOffers(offers);
+        update((current) => ({
+          ...current,
+          subjects: current.subjects.map((subject) => metadataById.get(subject.id) ?? subject),
+          settings: {
+            ...current.settings,
+            subjectUpdateLastCheck: checkedAt ?? current.settings.subjectUpdateLastCheck,
+            pendingSubjectUpdates: offers,
+            pdfNewSubjectUrls: savedNewPdfUrls,
+          },
+        }));
+      } finally {
+        setCheckingSubjectUpdates(false);
+      }
     },
     [update],
+  );
+
+  const subjectCheckQueue = useMemo(
+    () => createCoalescedSubjectCheckQueue(runSubjectCheck),
+    [runSubjectCheck],
+  );
+  const checkSubjectUpdates = useCallback(
+    (manual: boolean, cacheOnly = false) => {
+      if (Platform.OS !== 'android') return Promise.resolve();
+      return subjectCheckQueue.request({ manual, cacheOnly });
+    },
+    [subjectCheckQueue],
   );
 
   useEffect(() => {
@@ -506,18 +521,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status !== 'ready') return;
     setSubjectUpdateOffers(data.settings.pendingSubjectUpdates ?? []);
-    const installed = new Set(
-      data.subjects
-        .map((subject) => normalizeArtifactUrl(subject.sourceUrl))
-        .filter((value): value is string => !!value),
-    );
-    const uninstalled = new Set(
-      (data.settings.pdfSubjectIndex?.link ?? [])
-        .map(({ url }) => normalizeArtifactUrl(url))
-        .filter((value): value is string => !!value && !installed.has(value)),
-    );
-    setNewPdfSubjectCount(uninstalled.size);
-  }, [status, data.settings.pendingSubjectUpdates, data.settings.pdfSubjectIndex, data.subjects]);
+  }, [status, data.settings.pendingSubjectUpdates]);
 
   useEffect(() => {
     if (status !== 'ready' || Platform.OS !== 'android' || !data.settings.autoSubjectUpdates) return;
@@ -533,6 +537,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   // ---- azioni ----
+  const newPdfSubjectCount = data.settings.pdfNewSubjectUrls?.length ?? 0;
   const setActiveSubject = useCallback(
     (id: string) => update((d) => (d.activeSubjectId === id ? d : { ...d, activeSubjectId: id })),
     [update],
@@ -743,6 +748,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         delete quizPrefs[id];
         const lastQuizSubjectId =
           d.settings.lastQuizSubjectId === id ? Object.keys(quizPrefs).at(-1) ?? null : d.settings.lastQuizSubjectId;
+        const ignoredModifications = { ...d.settings.ignoredModifications };
+        delete ignoredModifications[id];
         return {
           ...d,
           subjects,
@@ -751,11 +758,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           sessions,
           activeSessionId,
           activeSubjectId,
-          settings: { ...d.settings, quizPrefs, lastQuizSubjectId },
+          settings: {
+            ...d.settings,
+            quizPrefs,
+            lastQuizSubjectId,
+            ignoredModifications,
+            pendingSubjectUpdates: d.settings.pendingSubjectUpdates.filter((offer) => offer.subjectId !== id),
+          },
         };
       });
+      void checkSubjectUpdates(true);
     },
-    [update],
+    [update, checkSubjectUpdates],
   );
 
   const resetProgress = useCallback(
