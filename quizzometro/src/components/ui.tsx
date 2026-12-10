@@ -304,7 +304,12 @@ export function Notice({
     <View style={{ backgroundColor: bg, borderRadius: radius.base, padding: 12, flexDirection: 'row', gap: 10 }}>
       <Feather name={icon} size={18} color={fg} style={{ marginTop: 2 }} />
       <View style={{ flex: 1 }}>
-        {typeof children === 'string' ? <P style={{ fontSize: 14, lineHeight: 20 }}>{children}</P> : children}
+        {React.Children.toArray(children).every((child) => typeof child === 'string' || typeof child === 'number') ? (
+          // Testo semplice (anche "{n} domande …"): va sempre dentro <Text>, altrimenti su Android non si vede.
+          <P style={{ fontSize: 14, lineHeight: 20 }}>{children}</P>
+        ) : (
+          children
+        )}
       </View>
     </View>
   );

@@ -42,3 +42,24 @@ assert(byId.get('X99.1')?.lz === 0, 'È stata inferita una lezione non dichiarat
 assert(parsed.questions.length === 6, 'Una domanda valida è stata scartata.');
 
 console.log('HTML: LESSONS/QUESTIONS, L numerico/array, lt e codici lezione verificati.');
+
+// Formato "Quiz completo": const DATA = { Q: [...], T: {...} }, risposta corretta sempre in o[0].
+const compactHtml = `<!doctype html><html><head><title>Quiz completo Marketing &amp; Digital</title></head><body><script>
+const DATA = {"Q": [
+  {"id": 1, "l": 3, "s": "P", "q": "Domanda del paniere?", "o": ["Giusta", "Errata 1", "Errata 2", "Errata 3"], "e": "Spiegazione", "t": 0},
+  {"id": 2, "l": 0, "s": "W", "q": "Domanda sincrona senza lezione?", "o": ["Giusta W", "Errata W"], "e": "", "t": 0},
+  {"id": 3, "l": 4, "s": "I", "q": "Domanda inedita?", "o": ["Giusta I", "Errata I"], "e": "", "t": 0, "b": "F"}
+], "T": {"0": "Sincrone", "3": "Lezione tre", "4": "Lezione quattro"}};
+const QUESTIONS = DATA.Q, TIT = DATA.T;
+const QUESTIONS_UPDATED = "2026-12-07";
+</script></body></html>`;
+const compact = parseSubjectText(compactHtml, 'quiz.html');
+const byCompactId = new Map(compact.questions.map((question) => [question.sourceId, question]));
+assert(compact.title === 'Marketing & Digital', `Titolo del formato DATA errato: ${compact.title}`);
+assert(compact.questions.length === 3, 'Formato DATA: domande mancanti.');
+const first = byCompactId.get('1');
+assert(first && first.opts[first.ci] === 'Giusta' && first.lz === 3 && first.tit === 'Lezione tre', 'Formato DATA: risposta o lezione errata.');
+assert(byCompactId.get('2')?.lz === 0, 'Formato DATA: la lezione 0 deve restare senza lezione.');
+assert(compact.lessons.length === 2 && !compact.lessons.some((lesson) => lesson.number === 0), 'Formato DATA: elenco lezioni errato.');
+assert((byCompactId.get('3')?.sourceCategories ?? []).includes('Inedite'), 'Formato DATA: fonte non letta.');
+console.log('HTML: formato DATA {Q, T} (Quiz completo) verificato.');

@@ -217,6 +217,55 @@ export function extractArrayFromHtml(html: string, name: string): unknown[] | nu
   }
 }
 
+export function extractObjectFromHtml(html: string, name: string): Record<string, unknown> | null {
+  const m = new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=\\s*\\{`).exec(html);
+  if (!m) return null;
+  const start = m.index + m[0].length - 1;
+  try {
+    const v = new LiteralParser(html.slice(start)).parse();
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const COMPACT_SOURCES: Record<string, string> = { P: 'Paniere', W: 'Sincrone', I: 'Inedite' };
+
+/**
+ * Formato "Quiz completo": const DATA = { Q: [{ id, l, s, q, o, e }], T: { "1": "titolo" } }.
+ * La risposta corretta è sempre o[0]; s = P (paniere), W (sincrone), I (inedite); l = 0 vuol dire senza lezione.
+ * Viene convertito nel formato QUESTIONS/LESSONS già gestito dal resto del lettore.
+ */
+export function extractCompactDataFromHtml(html: string): { bank: unknown[]; lessons: unknown[] } | null {
+  const data = extractObjectFromHtml(html, 'DATA');
+  if (!data || !Array.isArray(data.Q)) return null;
+  const titles = data.T && typeof data.T === 'object' && !Array.isArray(data.T) ? (data.T as Record<string, unknown>) : {};
+  const bank: unknown[] = [];
+  for (const raw of data.Q) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.q !== 'string' || !Array.isArray(item.o) || item.o.length < 2) continue;
+    const lesson = typeof item.l === 'number' ? item.l : parseInt(String(item.l ?? ''), 10);
+    const source = typeof item.s === 'string' ? COMPACT_SOURCES[item.s] ?? item.s : undefined;
+    bank.push({
+      id: item.id,
+      q: item.q,
+      a: item.o[0],
+      w: item.o.slice(1),
+      e: item.e,
+      src: source,
+      L: Number.isFinite(lesson) && lesson > 0 ? lesson : undefined,
+      lt: Number.isFinite(lesson) && lesson > 0 && typeof titles[String(lesson)] === 'string' ? titles[String(lesson)] : undefined,
+    });
+  }
+  if (!bank.length) return null;
+  const lessons = Object.entries(titles)
+    .map(([n, t]) => ({ n: parseInt(n, 10), t }))
+    .filter((lesson) => Number.isFinite(lesson.n) && lesson.n > 0)
+    .sort((a, b) => a.n - b.n);
+  return { bank, lessons };
+}
+
 export function extractBankFromHtml(html: string): unknown[] | null {
   return extractArrayFromHtml(html, 'BANK');
 }
@@ -318,15 +367,27 @@ export function parseSubjectText(
   } else {
     format = 'html';
     bank = extractBankFromHtml(trimmed) ?? extractArrayFromHtml(trimmed, 'QUESTIONS');
-    if (!bank) {
-      throw new Error('Nel file HTML non è stato trovato un archivio BANK = [...] o QUESTIONS = [...] leggibile.');
+    if (bank) {
+      htmlLessons = extractArrayFromHtml(trimmed, 'LESSONS');
+    } else {
+      const compact = extractCompactDataFromHtml(trimmed);
+      if (!compact) {
+        throw new Error('Nel file HTML non è stato trovato un archivio BANK = [...], QUESTIONS = [...] o DATA = {Q: [...]} leggibile.');
+      }
+      bank = compact.bank;
+      htmlLessons = compact.lessons;
     }
-    htmlLessons = extractArrayFromHtml(trimmed, 'LESSONS');
     const t = /<title>([^<]*)<\/title>/i.exec(trimmed);
     if (t) {
       htmlTitle = t[1]
         .replace(/^\s*quiz\s+/i, '')
         .replace(/^\s*attivo\s*[·|—:-]\s*/i, '')
+        .replace(/^\s*completo\s+/i, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#0?39;|&apos;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
         .trim();
     }
   }

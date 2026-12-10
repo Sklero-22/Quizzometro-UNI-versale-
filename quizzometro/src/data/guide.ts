@@ -77,6 +77,12 @@ export const GUIDE_SECTIONS: GuideSection[] = [
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.0.19',
+    title: 'Nuovo formato "Quiz completo"',
+    summary:
+      'Le materie pubblicate con il nuovo modello (es. Elementi di Marketing) si importano dal PDF; il motivo di un errore ora è sempre visibile.',
+  },
+  {
     version: '1.0.18',
     title: 'Aggiornamenti PDF più precisi',
     summary:

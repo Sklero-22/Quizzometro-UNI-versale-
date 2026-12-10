@@ -507,11 +507,10 @@ export default function PdfSubjects() {
                   ) : null}
                   {row.remote.error ? (
                     <Notice tone="danger">
-                      {row.remote.error}
-                      {'\n'}
+                      <P style={{ fontSize: 14, lineHeight: 20 }}>{row.remote.error}</P>
                       <Text
                         onPress={() => void loadRows(true, row.url)}
-                        style={{ color: colors.destructive, fontFamily: fonts.bodyBold }}
+                        style={{ color: colors.destructive, fontFamily: fonts.bodyBold, marginTop: 6 }}
                       >
                         Riprova questo link
                       </Text>
