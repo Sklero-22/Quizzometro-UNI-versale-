@@ -168,3 +168,17 @@ mtime_ms = 1796919469830
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:d9177113-ee47-4de9-87be-38a8f01ba188/feb4a6f6-a3e1-455f-8c2c-e16abe4f0ffe/744bd104-f84d-4de2-ac97-7abbe8dedb56"
 storage_version_token = "1796919557021125"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "HF1nYvV3EmrKPzSMRCG_g"
+uri = "file://quizzometro/android/app/build/outputs/apk/release/Quizzometro-UNI-versale-v1.0.19-vc20.apk"
+type = "unspecified"
+title = "Quizzometro v1.0.19 — APK firmato"
+description = "Release ricompilata e verificata: versione 1.0.19, codice 20, firmata con la chiave di release."
+logical_id = "dd5589fd-f3ef-4237-abc6-90c943d1663b"
+content_hash = "sha256:57b3472e3212f885439f60c90d7e73a548c1764b02992cc2bb4c379c5c158c53"
+size = 42525843
+mtime_ms = 1796923995243
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:d9177113-ee47-4de9-87be-38a8f01ba188/dd5589fd-f3ef-4237-abc6-90c943d1663b/ee1e14ec-5930-4686-8a9f-dbdbc17c25c5"
+storage_version_token = "1796924015541384"
+content_type = "application/octet-stream"

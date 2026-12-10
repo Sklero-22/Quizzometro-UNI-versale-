@@ -60,7 +60,7 @@
   <img src="icon.png" alt="">
   <div>
     <h1>Quizzometro UNI(versale)</h1>
-    <div class="sub">Guida completa – installazione e tutte le funzioni, passo dopo passo (versione 1.0.16)</div>
+    <div class="sub">Guida completa – installazione e tutte le funzioni, passo dopo passo (versione 1.0.19)</div>
   </div>
 </div>
 
@@ -71,7 +71,7 @@
   <li><b>Parte 1 – Primi passi</b>
     <ul><li>Quale versione usare</li><li>Installare su iPhone/iPad</li><li>Installare su Android</li><li>Primo avvio</li><li>Aggiornare l'app</li></ul></li>
   <li><b>Parte 2 – Tutte le funzioni</b>
-    <ul><li>Le quattro schede</li><li>Importare una materia</li><li>Preparare una prova</li><li>Durante la prova</li><li>Il risultato</li><li>Oggi: prove in sospeso e ripassi</li><li>Andamento e statistiche</li><li><b>Come leggere i grafici</b></li><li>Gestire le materie</li><li>Aggiungere domande</li><li>Condividere una materia</li><li>Domande salvate</li><li>Backup e ripristino</li><li>Aggiornamenti e Guida</li></ul></li>
+    <ul><li>Le quattro schede</li><li>Importare una materia</li><li><b>Materie dal PDF e aggiornamenti automatici</b></li><li>Preparare una prova</li><li>Durante la prova</li><li>Il risultato</li><li>Oggi: prove in sospeso e ripassi</li><li>Andamento e statistiche</li><li><b>Come leggere i grafici</b></li><li>Gestire le materie</li><li>Aggiungere domande</li><li>Condividere una materia</li><li>Domande salvate</li><li>Backup e ripristino</li><li>Aggiornamenti e Guida</li></ul></li>
   <li><b>Parte 3 – Se qualcosa non va</b></li>
 </ol>
 
@@ -160,9 +160,9 @@
 <p>In basso ci sono sempre quattro schede. Toccale per spostarti:</p>
 <table>
   <tr><th style="width:22%">Scheda</th><th>Cosa contiene</th></tr>
-  <tr><td><b>☀️ Oggi</b></td><td>La materia attiva, l'eventuale prova in sospeso e i ripassi recenti (Parte 2.6).</td></tr>
-  <tr><td><b>▶️ Quiz</b></td><td>Prepara e avvia una nuova prova (Parte 2.3).</td></tr>
-  <tr><td><b>📊 Progressi</b></td><td>Il tuo percorso e il pulsante per la pagina <b>Andamento</b> (Parte 2.7).</td></tr>
+  <tr><td><b>☀️ Oggi</b></td><td>La materia attiva, l'eventuale prova in sospeso e i ripassi recenti (Parte 2.7).</td></tr>
+  <tr><td><b>▶️ Quiz</b></td><td>Prepara e avvia una nuova prova (Parte 2.4).</td></tr>
+  <tr><td><b>📊 Progressi</b></td><td>Il tuo percorso e il pulsante per la pagina <b>Andamento</b> (Parte 2.8).</td></tr>
   <tr><td><b>▦ Altro</b></td><td>Statistiche, Materie, Domande salvate, Guida, Backup, Aggiornamenti.</td></tr>
 </table>
 <p>In tutte le altre schermate, la <b>freccia ←</b> in alto a sinistra riporta indietro.</p>
@@ -200,11 +200,115 @@
   <li><b>Materia di destinazione</b>: l'app capisce da sola se il file è una materia nuova o l'aggiornamento di una che hai già. Puoi forzare <b>Crea nuova</b> o sceglierne una.</li>
   <li><b>Domande modificate</b>: se il file contiene domande già presenti ma cambiate, restano come prima finché non attivi l'interruttore che autorizza la sostituzione.</li>
 </ul>
-<div class="box info">ℹ️ <b>Importare da un link:</b> nel campo <b>https://…</b> puoi incollare un link pubblico a un file JSON o HTML e toccare <b>Scarica da URL</b>. 🤖 Sull'app Android funzionano anche i link Claude. 📱 Nella web app molti link vengono bloccati dal browser: in quel caso scarica il file e usa il pulsante rosso.</div>
+<div class="box info">ℹ️ <b>Importare da un link:</b> nel campo <b>https://…</b> puoi incollare un link pubblico a un file JSON o HTML e toccare <b>Scarica da URL</b>. 🤖 Sull'app Android funzionano anche i link Claude. 📱 Nella web app molti link vengono bloccati dal browser: in quel caso scarica il file e usa il pulsante rosso. Per importare <b>tutte le materie del PDF dei quiz</b> in un colpo solo vedi la Parte 2.3.</div>
 </div>
 
 <div>
-<h2>2.3 Preparare una prova</h2>
+<h2>2.3 Materie dal PDF e aggiornamenti automatici</h2>
+<p>Tra gli studenti gira un <b>PDF con l'elenco dei quiz</b>: per ogni materia c'è un link “QUIZ ATTIVO – …” che apre il quiz su Claude. Chi lo cura, ogni tanto, aggiunge domande o corregge quelle che ci sono, e manda un PDF nuovo. Quizzometro sa leggere questo PDF.</p>
+<div class="box info">ℹ️ <b>Cosa conserva l'app:</b> solo l'elenco dei link e la data del PDF, non il file. Quando arriva un PDF più recente, basta caricarlo di nuovo.</div>
+
+<h4>🤖 Android – Caricare il PDF</h4>
+<div class="row">
+  <div class="txt">
+    <ol class="steps">
+      <li>Salva il PDF sul telefono (WhatsApp lo scarica da solo, oppure ⬇️ Scarica dall'email).</li>
+      <li><b>Altro → Materie</b>. In alto c'è il riquadro <b>“Elenco materie da PDF”</b>: tocca <span class="btn red">Carica PDF</span> e scegli il file.</li>
+      <li>Compare la scritta <b>“16 link salvati · PDF del …”</b>. Tocca <span class="btn">Apri Materie dal PDF</span>.</li>
+      <li>L'app controlla i link <b>tre alla volta</b> e mostra a che punto è (“Controllo 4 di 16…”): di solito basta meno di un minuto. Uscendo dalla schermata il controllo si ferma.</li>
+    </ol>
+  </div>
+  <figure><img src="img/46_pdf_carica.jpg" alt=""><figcaption>Il riquadro per caricare il PDF</figcaption></figure>
+</div>
+
+<h4>🤖 Android – Leggere l'elenco</h4>
+<p>Ogni materia del PDF compare con il suo nome vero e una di queste scritte:</p>
+<table>
+  <tr><th style="width:36%">Scritta</th><th>Significato</th></tr>
+  <tr><td><b>Nuova materia</b></td><td>Non ce l'hai ancora: puoi importarla.</td></tr>
+  <tr><td><b>Aggiornamento disponibile</b> (riquadro colorato)</td><td>Ce l'hai già, ma online ci sono novità: <b>N nuove</b>, <b>M modifiche da decidere</b> e/o <b>lezioni completate</b>.</td></tr>
+  <tr><td><b>Nessuna differenza</b></td><td>La tua materia è uguale a quella online (o le modifiche rimaste sono quelle che hai deciso di ignorare).</td></tr>
+  <tr><td><b>Controllo non riuscito</b></td><td>Il riquadro rosso dice il motivo (internet assente, link tolto, formato sconosciuto…). Tocca <b>Riprova questo link</b> o, per tutti, <b>Controlla elenco</b>.</td></tr>
+</table>
+<ul>
+  <li><b>Lezioni completate</b>: alcune materie importate prima della 1.0.17 avevano domande senza lezione. L'aggiornamento le rimette nella lezione giusta, senza toccare i progressi.</li>
+  <li><b>“N assenti online, restano nell'app”</b>: domande tolte dal quiz online. Quizzometro <b>non le cancella</b>.</li>
+  <li><b>“N domande senza lezione”</b>: domande che il quiz online non assegna a nessuna lezione (per esempio alcune sincrone). Le trovi scegliendo “Tutte” le lezioni.</li>
+</ul>
+
+<h4>🤖 Android – Importare e aggiornare</h4>
+<figure style="margin-bottom:8px"><img src="img/49_pdf_android_top.jpg" alt="" style="width:78%"><figcaption>In cima all'elenco: pulsanti di selezione e di importazione</figcaption></figure>
+<ol class="steps">
+  <li>Spunta la casella ☑️ delle materie che vuoi, oppure usa <span class="btn">Seleziona tutte le nuove</span> / <span class="btn">Seleziona tutti gli aggiornamenti</span>.</li>
+  <li>Tocca <span class="btn red">Importa/Aggiorna selezionate (N)</span>. Le materie nuove vengono importate; in quelle che hai già entrano le <b>domande nuove</b> e le <b>lezioni completate</b>.</li>
+  <li>In basso compare il <b>Riepilogo</b>: per ogni materia quante domande nuove, quante modifiche applicate, quante ancora da decidere e quante lezioni completate. Le righe aggiornate diventano <b>Nessuna differenza</b> senza riscaricare niente.</li>
+</ol>
+
+<h4>🤖 Android – Le domande modificate</h4>
+<p>Quando chi cura il quiz <b>corregge</b> una domanda (testo, risposte o risposta giusta), l'app non la cambia da sola: sulla riga della materia compare <b>“M modifiche da decidere”</b> con tre pulsanti.</p>
+<figure style="margin-bottom:8px"><img src="img/48_riga_modifiche.jpg" alt="" style="width:78%"><figcaption>Una materia con una sola modifica: la casella si spunta da sola quando tocchi Accetta</figcaption></figure>
+<table>
+  <tr><th style="width:30%">Pulsante</th><th>Cosa fa</th></tr>
+  <tr><td><span class="btn">Mostra le M modifiche</span></td><td>Apre l'elenco di tutte le domande cambiate, con la versione <b>ATTUALE</b> e quella <b>NUOVA</b> una sotto l'altra e la risposta giusta in verde.</td></tr>
+  <tr><td><span class="btn red">Accetta modifiche</span></td><td>Diventa <b>“Modifiche accettate”</b> e spunta la materia. Le correzioni entrano quando tocchi <b>Importa/Aggiorna selezionate</b>. I tuoi progressi su quelle domande restano.</td></tr>
+  <tr><td><span class="btn">Ignora modifiche</span></td><td>Tieni le tue versioni: la materia torna <b>Nessuna differenza</b> e l'avviso sparisce. Compare la scritta grigia <b>“N modifiche ignorate”</b> con <b>Ripristina</b>, se cambi idea.</td></tr>
+</table>
+<div class="box warn">⚠️ <b>Se non scegli né Accetta né Ignora</b>, le modifiche restano “da decidere” e la materia continua a risultare <b>Aggiornamento disponibile</b>, anche se le domande nuove sono già entrate. Se una domanda ignorata viene corretta <b>di nuovo</b> online, la modifica ricompare.</div>
+
+<h4>🤖 Android – Il controllo automatico</h4>
+<ul>
+  <li>Quando apri l'app, <b>al massimo una volta al giorno</b>, Quizzometro controlla da solo i link delle materie che hai, e anche quelli del PDF che non hai ancora importato. Se online non è cambiato niente, non riscarica le domande: il controllo è leggero.</li>
+  <li>Le materie installate prima da file vengono riconosciute dal nome e da quel momento collegate al loro link.</li>
+  <li>Se trova novità, nella scheda <b>Oggi</b> compare il riquadro <b>“Aggiornamenti materie disponibili”</b>, con l'elenco (es. “Audiovisivi Digitali: 103 nuove, 1 modificata…”). <span class="btn red">Vedi e aggiorna</span> apre l'elenco; <b>Più tardi</b> lo nasconde fino alla prossima novità.</li>
+  <li><b>Nessuna domanda viene cambiata senza la tua conferma.</b></li>
+  <li>In <b>Altro → Aggiornamenti</b>, riquadro <b>“Aggiornamenti materie”</b>: l'interruttore <b>Controlla automaticamente</b> (acceso di solito), <span class="btn">Controlla ora</span> e l'ora dell'ultimo controllo.</li>
+  <li>Quando carichi un PDF nuovo, il controllo riparte subito.</li>
+</ul>
+
+<h4>📱 iPhone, iPad e web app</h4>
+<div class="row">
+  <div class="txt">
+    <p>Il browser <b>non può scaricare</b> i quiz dai link di Claude: per questo su iPhone l'importazione e il controllo automatico non ci sono. Il PDF puoi comunque caricarlo, e l'elenco diventa un comodo <b>lanciatore</b>: ogni materia ha <span class="btn">Apri il quiz</span>, e quelle che hai già importato compaiono con il loro nome.</p>
+    <p>Per avere le materie <b>dentro Quizzometro</b> hai tre strade:</p>
+    <table>
+      <tr><th style="width:34%">Strada</th><th>Come</th></tr>
+      <tr><td><b>1. Usare il quiz dal link</b></td><td>Tocca <b>Apri il quiz</b>: si apre la pagina del quiz su Claude e si usa lì. Semplicissimo, ma <b>senza</b> le funzioni di Quizzometro (stati, Andamento, grafici, selezione per lezioni).</td></tr>
+      <tr><td><b>2. File da un compagno</b></td><td>Un compagno con Android importa o aggiorna la materia e te la manda con <b>Condividi materia</b> (Parte 2.12). Tu la importi con il pulsante rosso (Parte 2.2). Per gli aggiornamenti, si rifà lo stesso giro.</td></tr>
+      <tr><td><b>3. Computer con l'estensione</b></td><td>Se hai un computer con Chrome, scarichi tu il file della materia con l'estensione <b>Estrai Quiz JSON</b> (qui sotto) e lo passi sull'iPhone.</td></tr>
+    </table>
+  </div>
+  <figure><img src="img/47_pdf_elenco.jpg" alt=""><figcaption>L'elenco del PDF nella web app</figcaption></figure>
+</div>
+
+<h4>💻 L'estensione “Estrai Quiz JSON” (computer con Chrome)</h4>
+<p>Serve a scaricare il file di una materia direttamente dal link del PDF. Funziona su <b>Windows e Mac</b> con Google Chrome (non su telefono). Il file <b>estrai-quiz.zip</b> te lo passa chi ti ha dato l'app.</p>
+<p><b>Installarla (una volta sola):</b></p>
+<ol class="steps">
+  <li>Scompatta <b>estrai-quiz.zip</b>: ottieni la cartella <b>estrai-quiz</b>. Mettila in un posto dove non la cancelli (es. Documenti).</li>
+  <li>In Chrome scrivi nella barra degli indirizzi <span class="link">chrome://extensions</span> e premi Invio.</li>
+  <li>In alto a destra accendi <b>Modalità sviluppatore</b>.</li>
+  <li>Premi <b>Carica estensione non pacchettizzata</b> e scegli la cartella <b>estrai-quiz</b>.</li>
+  <li>Tocca l'icona del puzzle 🧩 in alto a destra e la puntina 📌 accanto a <b>Estrai Quiz JSON</b>, così l'icona resta visibile.</li>
+</ol>
+<p><b>Usarla:</b></p>
+<ol class="steps">
+  <li>Sul computer apri il PDF e clicca il link della materia: si apre il quiz su Claude. Aspetta che sia caricato del tutto.</li>
+  <li>Clicca l'icona di <b>Estrai Quiz JSON</b>. Sull'icona compare per un attimo il <b>numero di domande</b> e Chrome chiede dove salvare il file (es. <b>quiz_Diritto_Pubblico_2026-11-13.json</b>). Funziona con tutti i modelli di quiz del PDF, compresi i “Quiz completo”.</li>
+  <li>Porta il file sull'iPhone: <b>iCloud Drive</b>, AirDrop (Mac), una mail a te stesso o WhatsApp Web.</li>
+  <li>Sull'iPhone: salva il file in <b>File</b> e importalo come nella Parte 2.2. Per aggiornare, usa <b>Aggiorna da file</b> sotto la stessa materia: entrano solo le novità e i progressi restano.</li>
+</ol>
+<table>
+  <tr><th style="width:22%">Sull'icona</th><th>Significato</th></tr>
+  <tr><td><b>un numero</b></td><td>Tutto bene: è il numero di domande salvate nel file JSON.</td></tr>
+  <tr><td><b>TXT</b></td><td>Domande trovate ma in un formato strano: salvato un file di testo, da mandare a chi gestisce l'app.</td></tr>
+  <tr><td><b>RAW</b></td><td>Modello di quiz nuovo, che l'estensione non conosce: salvata la pagina intera (…_pagina_grezza.html), da mandare a chi gestisce l'app.</td></tr>
+  <tr><td><b>NO</b></td><td>La pagina non era ancora caricata o non è un quiz: aspetta qualche secondo e riprova.</td></tr>
+</table>
+<div class="box tip">💡 Se hai una versione vecchia dell'estensione: scompatta quella nuova <b>sopra</b> la cartella <b>estrai-quiz</b> (sostituendo i file) e in <span class="link">chrome://extensions</span> premi <b>↻</b> sulla sua scheda. Versione attuale: <b>1.5</b>.</div>
+</div>
+
+<div>
+<h2>2.4 Preparare una prova</h2>
 <div class="row">
   <div class="txt">
     <p>Scheda <b>Quiz</b>. Scegli le opzioni toccandole (quella scelta è evidenziata):</p>
@@ -213,11 +317,11 @@
       <tr><td><b>Tipo di prova</b><br>(solo se la materia ha domande Inedite)</td><td><b>Misto</b>: soprattutto domande del paniere, con circa il 15% di Inedite.<br><b>Solo Inedite</b>: solo le domande inedite.</td></tr>
       <tr><td><b>Quantità</b></td><td>10, 20, 30 domande, <b>Tutte</b>, oppure <b>Altro</b> per scrivere un numero.</td></tr>
       <tr><td><b>Timer</b></td><td><b>Nessuno</b>, 10, 20, 30 minuti, oppure <b>Altro</b>. Allo scadere la prova si chiude da sola.</td></tr>
-      <tr><td><b>Stato delle domande</b></td><td><b>Tutte</b>, <b>Già viste</b>, <b>Non viste</b> (mai incontrate), <b>Sbagliate</b> (almeno una volta), <b>Da recuperare</b> (l'ultima volta le hai sbagliate), <b>Da ripassare</b> (le sapevi, ma non le rivedi da più di 30 giorni). Vedi la Parte 2.8.</td></tr>
+      <tr><td><b>Stato delle domande</b></td><td><b>Tutte</b>, <b>Già viste</b>, <b>Non viste</b> (mai incontrate), <b>Sbagliate</b> (almeno una volta), <b>Da recuperare</b> (l'ultima volta le hai sbagliate), <b>Da ripassare</b> (le sapevi, ma non le rivedi da più di 30 giorni). Vedi la Parte 2.9.</td></tr>
       <tr><td><b>Solo domande con date</b></td><td>Interruttore: tiene solo le domande che contengono date o anni. Utile per ripassare le date.</td></tr>
       <tr><td><b>Categorie e lezioni</b></td><td>Apre i filtri: scegli le <b>categorie</b> (Paniere, Inedite…) e le <b>lezioni</b> (L1, L2…). <b>Tutte</b> e <b>Nessuna</b> selezionano o tolgono tutto in un colpo. Per le lezioni c'è anche la <b>selezione rapida</b> (vedi sotto).</td></tr>
     </table>
-    <p>Sotto vedi <b>quante domande sono disponibili</b> con i filtri scelti e un riquadro con <b>il tuo livello sulle sole lezioni selezionate</b>: “Lezioni selezionate: 10 · 100 domande”, una <b>barra a colori</b> e le <b>pillole</b> con i numeri (Parte 2.8). Se selezioni solo le lezioni dell'esame, vedi quanto ti manca proprio su quelle. Poi tocca <span class="btn red">Avvia prova</span>.</p>
+    <p>Sotto vedi <b>quante domande sono disponibili</b> con i filtri scelti e un riquadro con <b>il tuo livello sulle sole lezioni selezionate</b>: “Lezioni selezionate: 10 · 100 domande”, una <b>barra a colori</b> e le <b>pillole</b> con i numeri (Parte 2.9). Se selezioni solo le lezioni dell'esame, vedi quanto ti manca proprio su quelle. Poi tocca <span class="btn red">Avvia prova</span>.</p>
   </div>
   <figure><img src="img/31_quiz_setup.jpg" alt=""><figcaption>Il riquadro sulle lezioni selezionate</figcaption></figure>
 </div>
@@ -243,7 +347,7 @@
   <li><b>Ordine sempre nuovo:</b> domande e risposte si rimescolano a ogni prova e a ogni ripetizione; la risposta giusta non resta nella stessa posizione della volta prima.</li>
 </ul>
 
-<h2>2.4 Durante la prova</h2>
+<h2>2.5 Durante la prova</h2>
 <div class="shots">
   <figure><img src="img/10_domanda.jpg" alt=""><figcaption>Prima di rispondere</figcaption></figure>
   <figure><img src="img/11_risposta.jpg" alt=""><figcaption>Dopo aver risposto</figcaption></figure>
@@ -257,11 +361,11 @@
   <li>All'ultima domanda tocca <span class="btn red">Concludi</span>. Puoi anche chiudere prima con <b>Termina</b>, in alto a destra: le domande senza risposta contano come “non date”.</li>
 </ol>
 <ul>
-  <li><b>Segnalibro 🔖</b> (in alto a destra sulla domanda): salva la domanda per ripassarla dopo (Parte 2.12).</li>
+  <li><b>Segnalibro 🔖</b> (in alto a destra sulla domanda): salva la domanda per ripassarla dopo (Parte 2.13).</li>
   <li><b>X</b> in alto a sinistra: esci dalla prova. La prova resta <b>in sospeso</b> e puoi riprenderla dalla scheda Oggi.</li>
 </ul>
 
-<h2>2.5 Il risultato</h2>
+<h2>2.6 Il risultato</h2>
 <div class="row">
   <div class="txt">
     <p>A fine prova vedi:</p>
@@ -282,14 +386,14 @@
 </div>
 
 <div>
-<h2>2.6 Oggi: prove in sospeso e ripassi</h2>
+<h2>2.7 Oggi: prove in sospeso e ripassi</h2>
 <ul>
-  <li><b>Materia attiva</b>: la materia che stai studiando, con un piccolo <b>anello colorato</b>, la percentuale di domande <b>imparate</b>, quante sono <b>da recuperare</b> e le pillole con tutti i numeri (Parte 2.8). <b>Tocca il riquadro</b> per aprire la pagina <b>Andamento</b>. <b>Cambia materia</b> porta alle Materie.</li>
+  <li><b>Materia attiva</b>: la materia che stai studiando, con un piccolo <b>anello colorato</b>, la percentuale di domande <b>imparate</b>, quante sono <b>da recuperare</b> e le pillole con tutti i numeri (Parte 2.9). <b>Tocca il riquadro</b> per aprire la pagina <b>Andamento</b>. <b>Cambia materia</b> porta alle Materie.</li>
   <li><b>Prova in sospeso</b>: compare se sei uscito da una prova. <span class="btn red">Riprendi</span> la continua. <b>Archivia</b> la chiude come “parziale” con le risposte date finora.</li>
   <li><b>Ripassi recenti</b>: rifai al volo le domande delle prove dell'<b>ultima ora</b>, di <b>oggi</b> o degli <b>ultimi N test</b>. Il numero N si sceglie nella casella <b>“Numero di test”</b> (da 1 a 50). Se una riga è grigia con “0 domande”, non ci sono prove in quel periodo.</li>
 </ul>
 
-<h2>2.7 Andamento e statistiche</h2>
+<h2>2.8 Andamento e statistiche</h2>
 <div class="row">
   <div class="txt">
     <p>Apri la pagina <b>Andamento</b> in uno di questi modi: tocca il riquadro della materia nella scheda <b>Oggi</b>, oppure scheda <b>Progressi</b> → <span class="btn red">Apri statistiche e progressi</span>, oppure <b>Altro → Statistiche</b>.</p>
@@ -309,7 +413,7 @@
   <figure><img src="img/39_intestazione.jpg" alt=""><figcaption>Il selettore del periodo</figcaption></figure>
 </div>
 
-<h2>2.8 Come leggere i grafici</h2>
+<h2>2.9 Come leggere i grafici</h2>
 <h4>Gli stati di apprendimento</h4>
 <p>Ogni domanda ha uno <b>stato</b>, con il suo colore. L'app non si fida di una risposta giusta data una volta sola: una domanda è <b>imparata</b> solo se la indovini <b>in giorni diversi</b>.</p>
 <table>
@@ -387,7 +491,7 @@
   <figure><img src="img/44_per_lezione.jpg" alt=""><figcaption>Le lezioni con le loro barre</figcaption></figure>
 </div>
 
-<h2>2.9 Gestire le materie</h2>
+<h2>2.10 Gestire le materie</h2>
 <div class="row">
   <div class="txt">
     <p>In <b>Altro → Materie</b>, ogni materia ha i suoi pulsanti:</p>
@@ -395,8 +499,8 @@
       <tr><th style="width:36%">Pulsante</th><th>Cosa fa</th></tr>
       <tr><td><b>Seleziona</b> / Materia attiva</td><td><b>Seleziona</b> rende quella materia la materia da studiare. Quella in uso mostra “Materia attiva”.</td></tr>
       <tr><td><b>Aggiorna da file</b></td><td>Aggiunge le domande nuove da un file più recente della stessa materia. Non crea doppioni e conserva i progressi.</td></tr>
-      <tr><td><b>Aggiungi domande</b></td><td>Aggiungi domande scritte da te o da un collega (Parte 2.10).</td></tr>
-      <tr><td><b>Condividi materia</b></td><td>Crea il file della materia da mandare ai colleghi (Parte 2.11).</td></tr>
+      <tr><td><b>Aggiungi domande</b></td><td>Aggiungi domande scritte da te o da un collega (Parte 2.11).</td></tr>
+      <tr><td><b>Condividi materia</b></td><td>Crea il file della materia da mandare ai colleghi (Parte 2.12).</td></tr>
       <tr><td><b>Aggiorna dal link</b></td><td>Solo per le materie importate da un link: riscarica la versione più recente.</td></tr>
       <tr><td><b>Elimina</b></td><td>Cancella la materia con i suoi progressi. Chiede conferma.</td></tr>
     </table>
@@ -406,7 +510,7 @@
 </div>
 
 <div>
-<h2>2.10 Aggiungere domande</h2>
+<h2>2.11 Aggiungere domande</h2>
 <p>Puoi aggiungere domande nuove a una materia <b>incollando del testo</b> scritto in Word, Note, WhatsApp o dove vuoi. Lo schema usa le stesse voci dei file delle materie.</p>
 <h4>Lo schema di ogni domanda</h4>
 <pre>LEZIONI: 18
@@ -442,7 +546,7 @@ SPIEGAZIONE: Le norme di attuazione sono adottate con decreto legislativo.</pre>
   <figure><img src="img/17_aggiungi_anteprima.jpg" alt=""><figcaption>Anteprima con gli errori segnalati</figcaption></figure>
 </div>
 
-<h2>2.11 Condividere una materia con i colleghi</h2>
+<h2>2.12 Condividere una materia con i colleghi</h2>
 <ol class="steps">
   <li>Dopo aver aggiunto le domande compare <b>“Domande aggiunte! Vuoi condividere la materia aggiornata con i colleghi?”</b>. Tocca <span class="btn red">Condividi</span>. In qualsiasi momento puoi farlo anche da <b>Materie → Condividi materia</b>.</li>
   <li>🤖 <b>Android:</b> si apre il menu di condivisione: scegli <b>WhatsApp</b> e il gruppo. 📱 <b>iPhone/web:</b> si apre il menu Condividi (scegli WhatsApp oppure “Salva su File”); su computer il file viene scaricato.</li>
@@ -457,14 +561,14 @@ SPIEGAZIONE: Le norme di attuazione sono adottate con decreto legislativo.</pre>
 </div>
 
 <div>
-<h2>2.12 Domande salvate</h2>
+<h2>2.13 Domande salvate</h2>
 <p>Durante una prova o nella revisione, tocca il <b>segnalibro 🔖</b> su una domanda. La ritrovi in <b>Altro → Domande salvate</b>, divise per materia. Da lì puoi:</p>
 <ul>
   <li><b>Ripassa</b>: avvia una prova solo con le domande salvate;</li>
   <li>togliere una domanda dall'elenco toccando di nuovo il segnalibro.</li>
 </ul>
 
-<h2>2.13 Backup e ripristino</h2>
+<h2>2.14 Backup e ripristino</h2>
 <p>Il backup è un file che contiene <b>tutto</b>: materie, domande, domande salvate, progressi, prove e impostazioni. Fallo ogni tanto e sempre prima di cambiare telefono.</p>
 <div class="row">
   <div class="txt">
@@ -496,7 +600,7 @@ SPIEGAZIONE: Le norme di attuazione sono adottate con decreto legislativo.</pre>
   <li>Conferma. In caso di dubbio, prima fai un backup dei dati attuali.</li>
 </ol>
 
-<h2>2.14 Aggiornamenti e Guida</h2>
+<h2>2.15 Aggiornamenti e Guida</h2>
 <ul>
   <li><b>Altro → Aggiornamenti</b>: mostra la <b>versione installata</b>, l'ultimo controllo e lo stato. <span class="btn red">Controlla ora</span> verifica subito se c'è una versione nuova. Il campo “Repository delle release” non va toccato.</li>
   <li><b>Altro → Guida</b>: <span class="btn red">Apri la guida completa (PDF)</span> apre questa guida (serve internet). Sotto trovi un riassunto che funziona anche <b>offline</b> e lo storico delle <b>novità</b> di ogni versione.</li>
@@ -513,6 +617,9 @@ SPIEGAZIONE: Le norme di attuazione sono adottate con decreto legislativo.</pre>
   <tr><td>Toccando il pulsante rosso non trovo il file.</td><td>Il file non è salvato sul telefono: rifai la Parte 2.2, Passo A.</td></tr>
   <tr><td>“Il contenuto non è un JSON né un HTML…”</td><td>Il file non è una materia di Quizzometro o è danneggiato: fattelo rimandare.</td></tr>
   <tr><td>Web app: “Il browser non può leggere questo link”.</td><td>Scarica il file e importalo con il pulsante rosso “Scegli file JSON o HTML”.</td></tr>
+  <tr><td>Materie dal PDF: ho aggiornato ma l'avviso resta.</td><td>Ci sono <b>modifiche da decidere</b>: sulla riga della materia tocca <b>Accetta modifiche</b> (poi Importa/Aggiorna) oppure <b>Ignora modifiche</b> (Parte 2.3).</td></tr>
+  <tr><td>Materie dal PDF: “Controllo non riuscito”.</td><td>Leggi il motivo nel riquadro rosso e tocca <b>Riprova questo link</b>. Se succede sempre per la stessa materia, il link potrebbe essere stato tolto o usare un modello nuovo: avvisa chi gestisce l'app.</td></tr>
+  <tr><td>“N domande senza lezione”.</td><td>Il file non dice a quale lezione appartengono quelle domande: le trovi con “Tutte” le lezioni ma non scegliendo una lezione. Si sistemano da sole al prossimo aggiornamento dal link (Android).</td></tr>
   <tr><td>“Avvia prova” non funziona o ci sono 0 domande.</td><td>Filtri troppo stretti: metti <b>Tutte</b> in Stato, Categorie e Lezioni e spegni “Solo domande con date”.</td></tr>
   <tr><td>Aggiungi domande: errori in rosso.</td><td>Leggi il numero di riga indicato. I casi più comuni: manca CORRETTA, le ERRATA non sono 3, la FONTE non è “paniere” o “inedita”, manca la riga vuota tra due domande.</td></tr>
   <tr><td>Aggiungi domande: “Già presente”.</td><td>La domanda c'è già nella materia: non viene aggiunta di nuovo. Va bene così.</td></tr>
@@ -526,7 +633,7 @@ SPIEGAZIONE: Le norme di attuazione sono adottate con decreto legislativo.</pre>
 
 <div class="box info" style="margin-top:16px">📌 <b>Riassunto veloce</b><br>
 1. <b>Installare:</b> iPhone → Safari → Condividi ⬆️ → “Aggiungi alla schermata Home”. Android → link dell'app → file .apk → Installa.<br>
-2. <b>Nuova materia:</b> salva il file → Altro → Materie → pulsante rosso → Conferma importazione.<br>
+2. <b>Nuova materia:</b> salva il file → Altro → Materie → pulsante rosso → Conferma importazione. 🤖 Con il PDF dei quiz: Materie → Carica PDF → Apri Materie dal PDF → spunta → Importa/Aggiorna.<br>
 3. <b>Studiare:</b> scheda Quiz → scegli le opzioni → Avvia prova.<br>
 4. <b>Aggiungere domande:</b> Materie → Aggiungi domande → incolla → Controlla → Aggiungi → Condividi.<br>
 5. <b>Non perdere i dati:</b> Altro → Backup, ogni tanto.</div>
